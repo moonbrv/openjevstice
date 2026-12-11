@@ -1,0 +1,145 @@
+/** The OpenCode bridge against a fake plugin context that freezes what it hands over, like OpenCode. */
+import { describe, expect, test } from "bun:test";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createJevController } from "../src/controller.js";
+import { createOpenCodeHost } from "../src/opencode.js";
+import { answeringJudge, boundaryConfig } from "./helpers.js";
+
+const deepFreeze = <T>(value: T): T => {
+	if (value !== null && typeof value === "object") {
+		for (const child of Object.values(value)) deepFreeze(child);
+		Object.freeze(value);
+	}
+	return value;
+};
+
+type Fn = (...args: any[]) => any;
+
+async function bridge() {
+	const directory = await mkdtemp(join(tmpdir(), "jev-opencode-"));
+	const tools = new Map<string, { execute: Fn; input: unknown; options: unknown }>();
+	const hooks = new Map<string, Fn>();
+	const commands = new Map<string, Fn>();
+	const synthetic: Record<string, unknown>[] = [];
+	const registration = { dispose: async () => {} };
+	const ctx = {
+		location: { directory },
+		tool: {
+			transform: async (fn: Fn) => { fn({ namespace: () => {}, add: (tool: any) => tools.set(`jev_${tool.name}`, tool) }); return registration; },
+			hook: async (name: string, fn: Fn) => { hooks.set(`tool.${name}`, fn); return registration; },
+		},
+		command: { transform: async (fn: Fn) => { fn({ add: (command: any) => commands.set(command.name, command.execute) }); return registration; } },
+		session: {
+			hook: async (name: string, fn: Fn) => { hooks.set(`session.${name}`, fn); return registration; },
+			synthetic: async (message: Record<string, unknown>) => { synthetic.push(message); return {}; },
+		},
+		event: { subscribe: async function* () {} },
+	};
+	const host = createOpenCodeHost(ctx as never, { codemode: false });
+	const { judge, calls } = answeringJudge({
+		triage: { probability: 0.95 },
+		coverage: { probability: 0.95 },
+		item_1: { label: "supported" },
+	});
+	createJevController({ judge, config: boundaryConfig(), zod: host.zod }).register(host);
+	await host.activate();
+	const sessionID = "ses_1";
+	const call = async (name: string, input: unknown) => {
+		const result = await tools.get(name)!.execute(deepFreeze(structuredClone(input)), deepFreeze({ id: `call-${Math.random()}`, sessionID }));
+		return deepFreeze(result) as { content: string; metadata: Record<string, unknown> };
+	};
+	const hook = (name: string, event: Record<string, unknown>) => hooks.get(name)!({ sessionID, ...event });
+	return { directory, tools, hooks, commands, synthetic, calls, call, hook, sessionID };
+}
+
+describe("OpenCode bridge", () => {
+	test("registers every Jev tool with a JSON Schema input and the owner commands", async () => {
+		const { tools, commands } = await bridge();
+		expect(tools.size).toBe(15);
+		const triage = tools.get("jev_triage")!;
+		expect(triage.input).toMatchObject({ type: "object", required: ["request"], properties: { request: { type: "string" } } });
+		expect(triage.options).toEqual({ namespace: "jev", codemode: false });
+		expect([...commands.keys()].sort()).toEqual(["jev", "jev-status"]);
+	});
+
+	test("a frozen tool result does not break later checks", async () => {
+		const { call, hook } = await bridge();
+		await hook("session.prompt", { prompt: { text: "Add a --dry-run flag" } });
+		await hook("session.context", { system: [], messages: [] });
+		const first = await call("jev_consult", { mode: "boolean", question: "Is it?", trueMeaning: "yes", falseMeaning: "no" });
+		const second = await call("jev_consult", { mode: "boolean", question: "Is it really?", trueMeaning: "yes", falseMeaning: "no" });
+		for (const result of [first, second]) {
+			expect(typeof result.content).toBe("string");
+			expect(result.content).not.toContain("readonly");
+			expect(result.metadata["diagnostics"]).toBeDefined();
+		}
+	});
+
+	test("the prompt injects the workflow once and owner-only notices never reach the model", async () => {
+		const { hook, commands, synthetic, sessionID } = await bridge();
+		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
+		const system: { text: string }[] = [];
+		await hook("session.context", { system, messages: [] });
+		expect(system.map(part => part.text).join("\n")).toContain("jev_requirements");
+		await commands.get("jev-status")!({ sessionID, prompt: { text: "" }, delivery: "queue" });
+		expect(synthetic.at(-1)).toMatchObject({ sessionID, resume: false, metadata: { jevstice: "owner-only" } });
+		const messages = [{ role: "user", metadata: { jevstice: "owner-only" } }, { role: "user" }];
+		await hook("session.context", { system: [], messages });
+		expect(messages).toEqual([{ role: "user" }]);
+	});
+
+	test("/jev off stops the injected workflow and tools report a skipped check", async () => {
+		const { hook, commands, call, sessionID } = await bridge();
+		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
+		await hook("session.context", { system: [], messages: [] });
+		await commands.get("jev")!({ sessionID, prompt: { text: "off" }, delivery: "queue" });
+		const system: { text: string }[] = [];
+		await hook("session.context", { system, messages: [] });
+		expect(system.map(part => part.text).join("\n")).not.toContain("jev_requirements");
+		const result = await call("jev_context", { action: "list" });
+		expect(result.content).toContain("Jevstice is off");
+	});
+
+	test("shell and write calls are observed as execution and code; Jev's own calls are not", async () => {
+		const { hook, call } = await bridge();
+		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
+		await hook("session.context", { system: [], messages: [] });
+		const observe = async (tool: string, input: unknown, content: string) => {
+			await hook("tool.execute.before", deepFreeze({ tool, input, id: `${tool}-1` }));
+			await hook("tool.execute.after", deepFreeze({ tool, input, id: `${tool}-1`, status: "completed", result: { content } }));
+		};
+		await observe("write", { path: "dash.ts", content: "export {}" }, "Created file successfully: dash.ts");
+		await observe("jev_context", { action: "list" }, "listed");
+		const status = await call("jev_context", { action: "list" });
+		expect(status.content).toMatch(/Work: 1 total/u);
+	});
+
+	test("research without a fact-check gets one continuation at idle, then is reported as not checked", async () => {
+		const { hook, synthetic, sessionID } = await bridge();
+		await hook("session.prompt", { prompt: { text: "What is the latest stable Node.js release?" } });
+		await hook("session.context", { system: [], messages: [] });
+		const input = { url: "https://nodejs.org/en/about/previous-releases" };
+		await hook("tool.execute.before", deepFreeze({ tool: "webfetch", input, id: "f-1" }));
+		await hook("tool.execute.after", deepFreeze({ tool: "webfetch", input, id: "f-1", status: "completed", result: { content: "Node.js 24 LTS" } }));
+		await hook("session.experimental.idle", { background: [] });
+		const reminder = synthetic.at(-1);
+		expect(reminder).toMatchObject({ sessionID, metadata: { jevstice: "fact-check-reminder" } });
+		expect(String(reminder?.["text"])).toContain("jev_fact_check");
+		expect(reminder?.["resume"]).toBeUndefined();
+		await hook("session.experimental.idle", { background: [] });
+		expect(synthetic.at(-1)).toMatchObject({ metadata: { jevstice: "owner-only", type: "jev.fact-check-status" } });
+	});
+
+	test("a write into .opencode/jev/local is the session artifact, not a project change", async () => {
+		const { hook, call, directory } = await bridge();
+		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
+		await hook("session.context", { system: [], messages: [] });
+		const input = { path: join(directory, ".opencode", "jev", "local", "PLAN.md"), content: "# Plan" };
+		await hook("tool.execute.before", deepFreeze({ tool: "write", input, id: "w-1" }));
+		await hook("tool.execute.after", deepFreeze({ tool: "write", input, id: "w-1", status: "completed", result: { content: "ok" } }));
+		const status = await call("jev_context", { action: "list" });
+		expect(status.content).toMatch(/Work: 0 total/u);
+	});
+});

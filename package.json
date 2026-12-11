@@ -1,0 +1,23 @@
+{
+  "name": "openjevstice",
+  "version": "0.1.0",
+  "description": "Jevstice for OpenCode V2: Jev diagnostic checks at tool boundaries. Never grants or withholds execution permission.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": ["src", "skills", "LICENSE", "README.md"],
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@opencode/plugin": "^2.5.1",
+    "@typesafe-ai/sdk": "^0.6.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.1.0",
+    "typescript": "^5.5.0"
+  }
+}
