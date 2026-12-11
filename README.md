@@ -4,6 +4,39 @@
 
 Jev (`jev-latest`, served by the TypeSafe API) is a typed decision judge. The executor submits decisions it can see: requirements, plans, search candidates, acceptance claims and single uncertain choices. Jev returns a typed verdict. Every verdict is a diagnostic record. Failed, inconclusive, unavailable and not checked are distinct results, and none of them blocks a tool call or the end of a turn. OpenCode's permission rules stay authoritative.
 
+## Why use it
+
+Coding agents usually fail in a few predictable ways. They misread the request. They add scope nobody asked for. They report "done" based on a test that ran before the last edit. They quote sources they never opened. Your coding model can't reliably catch its own mistakes like these. Jevstice adds a second, independent check at the points where these mistakes happen. A separate small decision model answers narrow, typed questions about what the agent actually did.
+
+### What it catches
+
+- **Misread or invented requirements.** Before editing, `jev_requirements` checks each obligation the agent derived against an exact quote from your prompt. It also checks whether the set covers the whole request. Obligations nobody asked for and missing parts of the request show up before any code is written.
+- **"Done" without evidence.** `jev_acceptance {"aspect":"outcome"}` doesn't judge the agent's summary. It judges the recorded `write`/`edit` changes and the literal `shell` commands and output from the session. Any later edit makes earlier verification stale, so a test that passed before the last change doesn't count.
+- **Plan drift.** `jev_plan_review` approves a plan step by step and binds the approval to the plan file's exact bytes. `jev_course_check` and the automatic background action checks then compare later edits and commands with that plan.
+- **Unsupported research claims.** `jev_fact_check` checks each claim in a draft against excerpts from sources the agent actually opened in this session. Search snippets don't count. It reports factual support separately from relevance and from whether the draft answers your question. If the agent researched but skipped the check, it gets one reminder before it finishes.
+- **Weak external writing.** `jev_anti_slop` and `jev_text_review` review documents, issues and messages before they leave the project. They flag unsupported claims, broken inferences, hypotheses with no falsifier, and filler or formulaic language. Each finding quotes the affected text and says how to fix it.
+- **Vague issues and backlogs.** `jev_issue` checks whether a developer could act on an issue without guessing, and whether an implementation meets its requirements. `jev_todo` checks that each task in a TODO serves the plan and has a check that would catch the wrong result.
+
+### Why it helps day to day
+
+- **It never gets in the way.** Checks are advisory. A failed, inconclusive or unavailable check is reported as exactly that and never blocks a tool call or the end of a turn. If the judge is down or no key is set, work continues and the gap is reported.
+- **Honest reports.** Results stay in four classes: failed (an evidenced defect), inconclusive (below the confidence floor, so neither approval nor defect), unavailable, and not checked. Agents are told to report these separately, so "Jev couldn't check it" doesn't get reported as "it passed".
+- **Cheap, independent verification.** The judge is a small decision model separate from your coding model. It returns typed answers (a choice, a score or a yes-probability), not prose, so it can't produce a plausible but false explanation. In this repo's smoke tests, a full requirements → edit → verify → acceptance run cost well under $0.001 in judge calls. `/jev-status` shows the running estimate.
+- **An audit trail.** Every check has a session-local `resultId`. `jev_context` shows the exact material submitted and the result returned. `/jev-status` separates work coverage (what was checked) from check outcomes (what passed). Owner prompts and approved requirements and plans are kept as an archive in `.opencode/jev/context/`.
+- **Little to configure.** Add the plugin, set the key, and the workflow is injected automatically on development requests. Quick reads and questions don't trigger routine checks.
+
+### Typical flow
+
+1. You ask: *"Add a `--dry-run` flag to the export command and document it in `--help`."*
+2. The agent calls `jev_requirements` with two obligations, each quoting your words. Jev confirms that they follow from the request and cover it.
+3. The agent edits the code and runs the command with and without `--dry-run`. Jevstice records the edits and the shell output.
+4. The agent calls `jev_acceptance {"aspect":"outcome"}`. Jev checks each requirement against the recorded evidence and reports met, missing, unresolved or defect, citing the observation for each.
+5. The agent reports what ran, what it showed, and anything Jev left open. Run `/jev-status` for the summary.
+
+### Limits
+
+Jevstice sees tool calls and their results, not the model's reasoning. It can't authenticate evidence or prove code correct: a passing check means the recorded evidence supported the claim, nothing more. The 15 tool descriptions add to every request's context. Set `"codemode": true` to move them into Code Mode instead. Use `/jev off` for sessions where you don't want checks.
+
 ## Install
 
 Requirements: OpenCode 2.5 or newer, Bun (for `bun install`), and a TypeSafe key. To use an OpenCode decision model instead of a key, see [Configuration](#configuration).
