@@ -33,6 +33,26 @@ Coding agents usually fail in a few predictable ways. They misread the request. 
 4. The agent calls `jev_acceptance {"aspect":"outcome"}`. Jev checks each requirement against the recorded evidence and reports met, missing, unresolved or defect, citing the observation for each.
 5. The agent reports what ran, what it showed, and anything Jev left open. Run `/jev-status` for the summary.
 
+### What happens when a check fails
+
+A failed check is feedback for the agent, not a stop sign. Nothing is blocked, and the agent decides what to do next.
+
+Every result tells the agent what kind of result it is and what to do next:
+
+- **Failed:** the evidence shows a real problem. Fix it, verify again, then recheck.
+- **Inconclusive:** Jev isn't sure, so there's no proven problem and no pass. Look at the evidence and recheck only if something new could change the answer.
+- **Unavailable:** Jev couldn't answer. Keep working and say the check didn't run.
+- **Prerequisite missing:** nothing was judged. Do the missing step first, for example get the requirements approved.
+
+A few things to know:
+
+- **Rejected requirements:** if Jev rejects the requirements, acceptance has nothing to check against. The agent should revise the requirements and submit them again.
+- **Automatic checks:** some checks run in the background, such as checks on edits against an approved plan, or acceptance at the end of a turn. If one finds a problem, the agent sees it at its next step.
+- **No loops:** sending the same material again returns the same recorded result for free. The agent is told not to rephrase a check just to get a different answer.
+- **Ignored failures:** if the agent ignores a failure, it still shows up for you in `/jev-status`.
+
+How well the agent acts on this feedback depends on the model. Stronger models usually fix the problem and recheck. Weaker ones may just report it.
+
 ### Limits
 
 Jevstice sees tool calls and their results, not the model's reasoning. It can't authenticate evidence or prove code correct: a passing check means the recorded evidence supported the claim, nothing more. The 15 tool descriptions add to every request's context. Set `"codemode": true` to move them into Code Mode instead. Use `/jev off` for sessions where you don't want checks.
