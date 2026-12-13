@@ -27,7 +27,16 @@ export const Jevstice = Rpc.define({
 				additionalProperties: false,
 			},
 		},
-		/** One Jev result for the sidebar; sent only when the `sidebar` option is on. No result text. */
+		/** `/jev-sidebar on|off` shows or hides the Jev section of one session's sidebar. */
+		sidebar: {
+			schema: {
+				type: "object",
+				properties: { sessionID: { type: "string" }, visible: { type: "boolean" } },
+				required: ["sessionID", "visible"],
+				additionalProperties: false,
+			},
+		},
+		/** One Jev result for the sidebar; sent only while the sidebar is on for its session. No result text. */
 		result: {
 			schema: {
 				type: "object",
@@ -52,6 +61,12 @@ export const Jevstice = Rpc.define({
 		},
 	},
 });
+
+/** What the TUI part receives when `/jev-sidebar` changes a session's sidebar. */
+export interface SidebarEvent {
+	sessionID: string;
+	visible: boolean;
+}
 
 /** What the TUI part receives for one Jev result. */
 export interface ResultEvent {

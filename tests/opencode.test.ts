@@ -65,7 +65,7 @@ describe("OpenCode bridge", () => {
 		const triage = tools.get("jev_triage")!;
 		expect(triage.input).toMatchObject({ type: "object", required: ["request"], properties: { request: { type: "string" } } });
 		expect(triage.options).toEqual({ namespace: "jev", codemode: false });
-		expect([...commands.keys()].sort()).toEqual(["jev", "jev-status"]);
+		expect([...commands.keys()].sort()).toEqual(["jev", "jev-sidebar", "jev-status"]);
 	});
 
 	test("a frozen tool result does not break later checks", async () => {
@@ -279,5 +279,49 @@ describe("OpenCode bridge", () => {
 		const sent = results(notices);
 		expect(sent.map(event => [event["name"], event["automatic"]])).toEqual([["Triage", true], ["Action check", true]]);
 		expect(sent[1]).toMatchObject({ target: "edit src/dash.ts", verdict: "Findings", tone: "error" });
+	});
+
+	const requirementsCall = { items: [{ text: "A coverage dashboard is shown.", source: "coverage dashboard" }] };
+	const sidebarEvents = (notices: { name: string; data: unknown }[]) =>
+		notices.filter(entry => entry.name === "sidebar").map(entry => entry.data as Record<string, unknown>);
+
+	test("/jev-sidebar on shows results for this session only, off stops them again", async () => {
+		const { hook, call, commands, notices, sessionID } = await bridge();
+		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
+		await hook("session.context", { system: [], messages: [] });
+		await commands.get("jev-sidebar")!({ sessionID, prompt: { text: "on" }, delivery: "queue" });
+		await Promise.resolve();
+		expect(sidebarEvents(notices)).toEqual([{ sessionID, visible: true }]);
+		expect(notices.findLast(entry => entry.name === "notice")?.data).toMatchObject({ sessionID, type: "jev.sidebar", text: expect.stringContaining("on for this session") });
+		await call("jev_requirements", requirementsCall);
+		expect(results(notices)).toHaveLength(1);
+		await call("jev_requirements", requirementsCall, "ses_other");
+		expect(results(notices).map(event => event["sessionID"])).toEqual([sessionID]);
+		await commands.get("jev-sidebar")!({ sessionID, prompt: { text: " OFF " }, delivery: "queue" });
+		await Promise.resolve();
+		expect(sidebarEvents(notices).at(-1)).toEqual({ sessionID, visible: false });
+		await call("jev_requirements", requirementsCall);
+		expect(results(notices)).toHaveLength(1);
+	});
+
+	test("/jev-sidebar off overrides the sidebar option for one session", async () => {
+		const { hook, call, commands, notices, sessionID } = await bridge({}, { sidebar: true });
+		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
+		await hook("session.context", { system: [], messages: [] });
+		await commands.get("jev-sidebar")!({ sessionID, prompt: { text: "off" }, delivery: "queue" });
+		await call("jev_requirements", requirementsCall);
+		await call("jev_requirements", requirementsCall, "ses_other");
+		expect(results(notices).map(event => event["sessionID"])).toEqual(["ses_other"]);
+	});
+
+	test("/jev-sidebar without an argument reports the state, and a wrong one shows usage", async () => {
+		const { commands, notices, sessionID } = await bridge();
+		await commands.get("jev-sidebar")!({ sessionID, prompt: { text: "" }, delivery: "queue" });
+		await Promise.resolve();
+		expect(notices.at(-1)?.data).toMatchObject({ type: "jev.sidebar", text: expect.stringContaining("off for this session") });
+		await commands.get("jev-sidebar")!({ sessionID, prompt: { text: "maybe" }, delivery: "queue" });
+		await Promise.resolve();
+		expect(notices.at(-1)?.data).toMatchObject({ type: "jev.sidebar", text: expect.stringContaining("Usage: /jev-sidebar on|off") });
+		expect(sidebarEvents(notices)).toEqual([]);
 	});
 });

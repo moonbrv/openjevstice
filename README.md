@@ -88,7 +88,7 @@ If the key is missing or rejected, checks report `unavailable`. Work continues.
 ## What it adds
 
 - **15 tools**, `jev_triage` through `jev_todo`. They are the same tools with the same schemas as upstream 2.5.0 (see the [upstream tool table](https://github.com/veschin/jevstice#tools)). In the `detail` phase, `jev_plan_review` takes `topic` for one step or `topics` for several disjoint sections in one call; approved steps stand when others are rejected.
-- **Commands**: `/jev` (show the mode), `/jev off`, `/jev on`, and `/jev-status` (coverage, findings and estimated spend).
+- **Commands**: `/jev` (show the mode), `/jev off`, `/jev on`, `/jev-status` (coverage, findings and estimated spend), and `/jev-sidebar on|off` (show or hide Jev results in this session's sidebar; see [Sidebar](#sidebar)).
 - **Skill** `jevstice`, registered by the plugin. Load it with the `skill` tool.
 - **Workflow injection**. A short workflow note (requirements first for a project change, `jev_acceptance {"aspect":"outcome"}` at the end, `jev_fact_check` for research) is added to the system prompt of every prompt, so the prompt prefix stays cacheable. Once requirements or plan steps are approved, they are added as a checklist while they belong to the current task.
 - **Automatic triage**. After the first turn of a development request, Jevstice registers the task by itself in the background, so requirements, plan review and the completion review have a task to bind to. A later `jev_triage` reports the registered task without judging again.
@@ -153,7 +153,7 @@ Jev
 ✓ Requirements · 3 items · Passed · result-4
 ```
 
-The sidebar is off by default. It is display only: the server part sends each result's verdict, target and result ID to the TUI part over the plugin's RPC channel, and nothing from it enters a model request. With the option off, no events are sent and the sidebar is unchanged. `jev_context` reads are not listed. Results are kept in memory and start empty when the TUI restarts.
+The sidebar is off by default. `/jev-sidebar on` or `/jev-sidebar off` switches it for the current session only, overriding the option; `/jev-sidebar` alone shows the current state. Turning it off hides the section and stops sending results; turning it on again shows the results kept so far plus new ones. Each session starts from the option again. It is display only: the server part sends each result's verdict, target and result ID to the TUI part over the plugin's RPC channel, and nothing from it enters a model request. While it is off for a session, no result events are sent for that session and its sidebar is unchanged. `jev_context` reads are not listed. Results are kept in memory and start empty when the TUI restarts.
 
 ### Files written to the project
 

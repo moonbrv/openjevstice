@@ -73,7 +73,7 @@ If a local file changed through a native tool, reopen it before citing its curre
 | Acceptance cannot see verification | Check for a retained current receipt first. If it is missing, run the narrow command with the shell tool after the final edit so OpenCode records its output. An asynchronous launch is not a result. |
 | Skill or tools absent | Verify the plugin is listed under `plugins` in `opencode.json(c)` or installed under `.opencode/plugins/`. The owner can run `/reload` after installation or update. Continue without Jev if it is not available. |
 
-Only the owner runs `/jev`, `/jev off`, `/jev on`, and `/jev-status`. The status command separates check outcomes from work coverage. Off suspends checks for this session without changing permissions; on starts a fresh ordinary diagnostic workflow and retains usage totals. No continuation command, waiver or repair permit is required.
+Only the owner runs `/jev`, `/jev off`, `/jev on`, `/jev-status`, and `/jev-sidebar on|off` (display only: it shows or hides Jev results in the session sidebar and changes no check). The status command separates check outcomes from work coverage. Off suspends checks for this session without changing permissions; on starts a fresh ordinary diagnostic workflow and retains usage totals. No continuation command, waiver or repair permit is required.
 
 ## Session mistakes
 

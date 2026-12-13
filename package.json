@@ -1,6 +1,6 @@
 {
   "name": "openjevstice",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Jevstice for OpenCode V2: Jev diagnostic checks at tool boundaries. Never grants or withholds execution permission.",
   "license": "MIT",
   "type": "module",

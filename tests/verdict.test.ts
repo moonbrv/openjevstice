@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { displayName, verdictLine, verdictSummary } from "../src/presentation.js";
 import { withoutTrailers } from "../src/opencode.js";
-import { addResult, countsRow, MAX_RESULTS, resultRow } from "../src/sidebar.js";
+import { addResult, countsRow, MAX_RESULTS, resultRow, setVisible } from "../src/sidebar.js";
 import type { ResultEvent } from "../src/rpc.js";
 
 describe("verdict line", () => {
@@ -62,6 +62,14 @@ describe("sidebar rows", () => {
 		expect(state.checks).toEqual(checks);
 		expect(countsRow(checks)).toBe("2 passed, 1 failed, 3 not checked");
 		expect(countsRow({ passed: 0, failed: 0, inconclusive: 0, unavailable: 0, not_checked: 0 })).toBe("no checks yet");
+	});
+
+	test("hiding keeps the results, and new results keep the hidden state", () => {
+		const hidden = setVisible(addResult(undefined, event(1)), false);
+		expect(hidden).toMatchObject({ hidden: true, results: [{ resultId: "result-1" }] });
+		expect(addResult(hidden, event(2)).hidden).toBe(true);
+		expect(setVisible(hidden, true).hidden).toBe(false);
+		expect(setVisible(undefined, true)).toEqual({ results: [], hidden: false });
 	});
 
 	test("draws one line per result with a status symbol and an automatic marker", () => {

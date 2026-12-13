@@ -11,12 +11,18 @@ export interface SessionResults {
 	/** Newest first. */
 	results: readonly ResultEvent[];
 	checks?: Readonly<Record<CheckCount, number>>;
+	/** Set by `/jev-sidebar off`; the results are kept for a later `/jev-sidebar on`. */
+	hidden?: boolean;
 }
 
 export function addResult(current: SessionResults | undefined, event: ResultEvent): SessionResults {
 	const results = [event, ...(current?.results ?? [])].slice(0, MAX_RESULTS);
 	const checks = event.checks ?? current?.checks;
-	return checks === undefined ? { results } : { results, checks };
+	return { ...current, results, ...(checks === undefined ? {} : { checks }) };
+}
+
+export function setVisible(current: SessionResults | undefined, visible: boolean): SessionResults {
+	return { ...(current ?? { results: [] }), hidden: !visible };
 }
 
 const SYMBOLS: Readonly<Record<ResultEvent["tone"], string>> = {

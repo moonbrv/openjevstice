@@ -29,7 +29,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Plugin } from "@opencode/plugin";
 import type { PiApi, PiToolDefinition, SchemaBuilder } from "./controller.js";
 import { displayName, verdictLine, verdictSummary, type VerdictSummary } from "./presentation.js";
-import { CHECK_COUNTS, Jevstice, type CheckCount, type Notice, type ResultEvent } from "./rpc.js";
+import { CHECK_COUNTS, Jevstice, type CheckCount, type Notice, type ResultEvent, type SidebarEvent } from "./rpc.js";
 import { jsonSchemaBuilder, toJsonSchema } from "./schema.js";
 import { asRecord } from "./types.js";
 
@@ -43,7 +43,10 @@ const OWNER_ONLY = "owner-only";
 export interface BridgeOptions {
 	/** Expose the Jev tools in Code Mode (`tools.jev.*`) instead of as direct tools. */
 	codemode: boolean;
-	/** Send each Jev result to the TUI part for the sidebar. Off by default; never reaches the model. */
+	/**
+	 * Send each Jev result to the TUI part for the sidebar. Off by default; never reaches the model.
+	 * This is the default for every session; `/jev-sidebar on|off` overrides it for one session.
+	 */
 	sidebar?: boolean;
 }
 
@@ -116,11 +119,15 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 
 	/** Emits a live notice to the TUI part; set once `activate` registers the RPC. */
 	let emitNotice: ((notice: Notice) => Promise<void>) | undefined;
-	/** Emits one sidebar result to the TUI part; set by `activate` only when `sidebar` is on. */
+	/** Emit to the TUI part; set by `activate`. */
 	let emitResult: ((event: ResultEvent) => Promise<void>) | undefined;
+	let emitSidebar: ((event: SidebarEvent) => Promise<void>) | undefined;
+	/** Per-session `/jev-sidebar` choices; the `sidebar` option is the default. */
+	const sidebarChoice = new Map<string, boolean>();
+	const sidebarOn = (sessionID: string): boolean => sidebarChoice.get(sessionID) ?? options.sidebar === true;
 
 	const publishResult = (sessionID: string, summary: VerdictSummary, automatic: boolean, diagnostics?: unknown): void => {
-		if (emitResult === undefined) return;
+		if (emitResult === undefined || !sidebarOn(sessionID)) return;
 		const checks = checksOf(diagnostics);
 		void emitResult({
 			sessionID, name: summary.name, verdict: summary.verdict, tone: summary.tone, automatic,
@@ -186,6 +193,21 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 		pendingPrompt.delete(sessionID);
 		injected.delete(sessionID);
 		subagents.delete(sessionID);
+		sidebarChoice.delete(sessionID);
+	};
+
+	/** `/jev-sidebar on|off`: show or hide Jev results in this session's sidebar; no argument reports the state. */
+	const sidebarCommand = (sessionID: string, args: string): void => {
+		const choice = args.trim().toLowerCase();
+		if (choice === "on" || choice === "off") {
+			const visible = choice === "on";
+			sidebarChoice.set(sessionID, visible);
+			void emitSidebar?.({ sessionID, visible }).catch(error => log("could not update the sidebar", error));
+		} else if (choice.length > 0) {
+			notifyOwner(sessionID, `Usage: /jev-sidebar on|off. The Jev sidebar is ${sidebarOn(sessionID) ? "on" : "off"} for this session.`, "jev.sidebar");
+			return;
+		}
+		notifyOwner(sessionID, `The Jev sidebar is ${sidebarOn(sessionID) ? "on" : "off"} for this session. It is display only and uses no model tokens.`, "jev.sidebar");
 	};
 
 	const absolute = (path: string): string => isAbsolute(path) ? path : resolve(directory, path);
@@ -251,7 +273,8 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 		async activate() {
 			const rpc = await ctx.rpc.register(Jevstice, {});
 			emitNotice = notice => rpc.events.emit("notice", { ...notice });
-			if (options.sidebar === true) emitResult = event => rpc.events.emit("result", { ...event });
+			emitResult = event => rpc.events.emit("result", { ...event });
+			emitSidebar = event => rpc.events.emit("sidebar", { ...event });
 			const registrations = [
 				rpc,
 				await ctx.tool.transform(editor => {
@@ -300,6 +323,14 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 							},
 						});
 					}
+					editor.add({
+						name: "jev-sidebar",
+						description: "Show or hide Jev results in this session's sidebar: /jev-sidebar on|off",
+						execute: async ({ sessionID, prompt }) => {
+							await ensureSession(sessionID);
+							sidebarCommand(sessionID, prompt.text);
+						},
+					});
 				}),
 				await ctx.session.hook("prompt", async event => {
 					await ensureSession(event.sessionID);
@@ -385,6 +416,7 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 			return () => {
 				emitNotice = undefined;
 				emitResult = undefined;
+				emitSidebar = undefined;
 				stop.abort();
 				for (const registration of registrations) void registration.dispose();
 			};
