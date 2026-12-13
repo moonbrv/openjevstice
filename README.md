@@ -126,6 +126,7 @@ Plugin options are set in `opencode.json(c)`:
       "options": {
         "judge": "typesafe",   // default; or "providerID/modelID", e.g. "opencode/jev-1.13"
         "codemode": false,     // true: list the tools in Code Mode (tools.jev.*) instead of directly
+        "sidebar": false,      // true: list Jev results in the TUI sidebar (display only, no model tokens)
       },
     },
   ],
@@ -140,6 +141,20 @@ Diagnostic preferences use the upstream file format. The project file `<project>
 { "antiSlop": { "mode": "advisory" }, "billing": { "balance": 10, "inputCostPerMillion": 0.042, "outputCostPerMillion": 0 } }
 ```
 
+### Sidebar
+
+With `"sidebar": true`, the plugin's TUI part adds a **Jev** section to the session sidebar the first time a check runs. It shows the running check counts (for example `4 passed, 1 failed`) and the last 10 results, newest first, one line each:
+
+```text
+Jev
+4 passed, 1 failed, 1 inconclusive
+✓ Acceptance (auto) · Passed
+! Plan review · detail · Inconclusive · result-13
+✓ Requirements · 3 items · Passed · result-4
+```
+
+The sidebar is off by default. It is display only: the server part sends each result's verdict, target and result ID to the TUI part over the plugin's RPC channel, and nothing from it enters a model request. With the option off, no events are sent and the sidebar is unchanged. `jev_context` reads are not listed. Results are kept in memory and start empty when the TUI restarts.
+
 ### Files written to the project
 
 - `.opencode/jev/context/`: the immutable archive of owner prompts and approved requirements/plans (`jev_context`).
@@ -152,7 +167,7 @@ Add `.opencode/jev/` to `.gitignore` if you don't want to commit them.
 - **No strict autonomy supervisor.** Upstream's optional Linux supervisor (`autonomy/`) drives an OMP RPC child process and is not ported. The controller keeps its runtime seam, so the strict-mode tests still run against a fake runtime.
 - **Owner notices show in the TUI.** `/jev-status` and `/jev` replies open a dialog in the TUI at once, through the plugin's TUI part and its `jevstice` RPC `notice` event. Jev warnings show as a toast. Each notice is also a synthetic message that starts no turn, so it stays in the session history. OpenCode adds that message at the session's next wake, and other clients only see it then. Notices are always removed from model requests.
 - **No OMP background jobs.** OMP async job receipts and the `wait` tool have no OpenCode equivalent. A `shell` call with `background: true` is recorded with a note that its output was not observed.
-- **No custom TUI rendering.** Each tool returns its full text plus `metadata` (`title`, `summary`, `kind`, `resultId`, `diagnostics`).
+- **No custom tool rows.** OpenCode has no API for drawing a tool's row, so a Jev call shows as an ordinary tool call. Instead, each result's text starts with a verdict line (`Jev · Plan review · detail · Inconclusive · result-13`), which replaces the `Decision:` and `Jev result:` trailer lines, so results stay about the same length. `metadata.title` carries the same line. Background checks (automatic triage, acceptance and action checks) have no tool row at all; with `"sidebar": true` they appear in the sidebar marked `(auto)`.
 - **No `@judge` role.** Upstream 2.5.0 picks the judge model from the host's `judge` role (`ctx.models.resolve("@judge")`). OpenCode has no such role; use the `judge` option.
 - **No `git-rev://` citations.** Upstream cites a native `read` with `rev`. OpenCode's `read` has no `rev` argument, so the vendored code is inert and the guidance doesn't mention it.
 - **Subagent tools in Code Mode.** With `"codemode": true` the Jev tools live in the Code Mode catalog, which the context hook can't edit, so a subagent can still see them there.
@@ -166,7 +181,7 @@ bun test           # unit, controller, Gherkin scenarios and the OpenCode bridge
 bun run typecheck
 ```
 
-`src/opencode.ts` (bridge), `src/schema.ts` (JSON Schema builder), `src/opencodeJudge.ts` and `src/index.ts` are new. Everything else under `src/` is vendored from upstream Jevstice 2.5.0 (commit `e435f84`) with small edits: paths, guidance text, read-only OpenCode tool names, `node:fs` instead of `Bun.file`, and a session-bound `sendMessage`.
+`src/opencode.ts` (bridge), `src/schema.ts` (JSON Schema builder), `src/opencodeJudge.ts`, `src/index.ts`, `src/rpc.ts`, `src/tui.tsx` and `src/sidebar.ts` (TUI part) are new. `src/presentation.ts` also gains the plain verdict line used by the bridge. Everything else under `src/` is vendored from upstream Jevstice 2.5.0 (commit `e435f84`) with small edits: paths, guidance text, read-only OpenCode tool names, `node:fs` instead of `Bun.file`, and a session-bound `sendMessage`.
 
 ## License
 

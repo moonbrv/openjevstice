@@ -55,7 +55,7 @@ Evidence option descriptions are short excerpts. Cite the numbered observation a
 For checks that accept `sourceId`, use `jev_context` to list records and retrieve the exact excerpt from the owner, requirements, or plan. Binding a quote to an archived source verifies its provenance, not its factual truth or authority. Free quotes need a concrete locator; do not paraphrase them as evidence. The archive also helps inspect the original submission and result behind a finding.
 
 An unchanged ordinary consultation returns the existing result ID without contacting Jev, including after an inconclusive answer or an outage. Read that result rather than rephrasing the same question to obtain another judgment.
-When a tool prints `Jev result: result-…`, inspect it with `jev_context` using `action: "result"` and the displayed ID as `sourceId`. A historical result remains inspectable but does not support a current check.
+Each Jev result starts with a verdict line such as `Jev · Plan review · detail · Inconclusive · result-13`. Inspect the result ID at the end of that line with `jev_context` using `action: "result"` and the displayed ID as `sourceId`. A historical result remains inspectable but does not support a current check.
 
 If a local file changed through a native tool, reopen it before citing its current contents. An earlier excerpt is useful as history, not as evidence of the current file.
 

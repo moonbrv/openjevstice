@@ -7,6 +7,10 @@
  */
 import { Rpc } from "@opencode/plugin/rpc";
 
+/** Session check counts, as `/jev-status` reports them. */
+export const CHECK_COUNTS = ["passed", "failed", "inconclusive", "unavailable", "not_checked"] as const;
+export type CheckCount = (typeof CHECK_COUNTS)[number];
+
 export const Jevstice = Rpc.define({
 	id: "jevstice",
 	methods: {},
@@ -23,8 +27,43 @@ export const Jevstice = Rpc.define({
 				additionalProperties: false,
 			},
 		},
+		/** One Jev result for the sidebar; sent only when the `sidebar` option is on. No result text. */
+		result: {
+			schema: {
+				type: "object",
+				properties: {
+					sessionID: { type: "string" },
+					name: { type: "string" },
+					target: { type: "string" },
+					verdict: { type: "string" },
+					tone: { type: "string", enum: ["success", "warning", "error", "info", "muted"] },
+					resultId: { type: "string" },
+					automatic: { type: "boolean" },
+					checks: {
+						type: "object",
+						properties: Object.fromEntries(CHECK_COUNTS.map(key => [key, { type: "number" }])),
+						required: [...CHECK_COUNTS],
+						additionalProperties: false,
+					},
+				},
+				required: ["sessionID", "name", "verdict", "tone", "automatic"],
+				additionalProperties: false,
+			},
+		},
 	},
 });
+
+/** What the TUI part receives for one Jev result. */
+export interface ResultEvent {
+	sessionID: string;
+	name: string;
+	target?: string;
+	verdict: string;
+	tone: "success" | "warning" | "error" | "info" | "muted";
+	resultId?: string;
+	automatic: boolean;
+	checks?: Record<CheckCount, number>;
+}
 
 /** What the TUI part receives for one owner notice. */
 export interface Notice {

@@ -28,7 +28,8 @@
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Plugin } from "@opencode/plugin";
 import type { PiApi, PiToolDefinition, SchemaBuilder } from "./controller.js";
-import { Jevstice, type Notice } from "./rpc.js";
+import { displayName, verdictLine, verdictSummary, type VerdictSummary } from "./presentation.js";
+import { CHECK_COUNTS, Jevstice, type CheckCount, type Notice, type ResultEvent } from "./rpc.js";
 import { jsonSchemaBuilder, toJsonSchema } from "./schema.js";
 import { asRecord } from "./types.js";
 
@@ -42,7 +43,43 @@ const OWNER_ONLY = "owner-only";
 export interface BridgeOptions {
 	/** Expose the Jev tools in Code Mode (`tools.jev.*`) instead of as direct tools. */
 	codemode: boolean;
+	/** Send each Jev result to the TUI part for the sidebar. Off by default; never reaches the model. */
+	sidebar?: boolean;
 }
+
+/** Background checks the controller archives with `appendEntry`, and their sidebar names. */
+const AUTOMATIC: Readonly<Record<string, string>> = {
+	"jev.acceptance": "Acceptance",
+	"jev.diagnostic": "Action check",
+	"jev.auto-triage": "Triage",
+};
+
+const removeLast = (text: string, part: string): string => {
+	const index = text.lastIndexOf(part);
+	return index === -1 ? text : text.slice(0, index) + text.slice(index + part.length);
+};
+
+/**
+ * Drops the `Decision:` and `Jev result:` trailer lines that the verdict line replaces, so the
+ * header costs about no extra tokens. Only the exact lines built from `details` are removed.
+ */
+export const withoutTrailers = (text: string, details: Record<string, unknown>): string => {
+	let body = text;
+	const resultId = details["resultId"];
+	if (typeof resultId === "string") body = removeLast(body, `\nJev result: ${resultId}`);
+	const decision = details["decision"];
+	if (typeof decision === "string") {
+		const dotted = removeLast(body, `\nDecision: ${decision}.`);
+		body = dotted !== body ? dotted : removeLast(body, `\nDecision: ${decision}`);
+	}
+	return body;
+};
+
+const checksOf = (diagnostics: unknown): Record<CheckCount, number> | undefined => {
+	const checks = asRecord(asRecord(diagnostics)?.["checks"]);
+	if (checks === undefined) return undefined;
+	return Object.fromEntries(CHECK_COUNTS.map(key => [key, typeof checks[key] === "number" ? checks[key] : 0])) as Record<CheckCount, number>;
+};
 
 /** The PiApi the controller registers on, plus `activate` to install the OpenCode registrations. */
 export interface OpenCodeHost extends PiApi {
@@ -79,6 +116,19 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 
 	/** Emits a live notice to the TUI part; set once `activate` registers the RPC. */
 	let emitNotice: ((notice: Notice) => Promise<void>) | undefined;
+	/** Emits one sidebar result to the TUI part; set by `activate` only when `sidebar` is on. */
+	let emitResult: ((event: ResultEvent) => Promise<void>) | undefined;
+
+	const publishResult = (sessionID: string, summary: VerdictSummary, automatic: boolean, diagnostics?: unknown): void => {
+		if (emitResult === undefined) return;
+		const checks = checksOf(diagnostics);
+		void emitResult({
+			sessionID, name: summary.name, verdict: summary.verdict, tone: summary.tone, automatic,
+			...(summary.target === undefined ? {} : { target: summary.target }),
+			...(summary.resultId === undefined ? {} : { resultId: summary.resultId }),
+			...(checks === undefined ? {} : { checks }),
+		}).catch(error => log("could not emit a result", error));
+	};
 
 	/**
 	 * Owner-facing notice: removed from every model request, starts no turn. The synthetic message
@@ -175,6 +225,22 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 		registerCommand(name, command) {
 			commands.set(name, command);
 		},
+		appendEntry(type, data) {
+			// Background checks have no tool row in OpenCode; the sidebar is their only display.
+			const name = AUTOMATIC[type];
+			const record = asRecord(data);
+			const outcome = asRecord(record?.["outcome"]);
+			const sessionID = record?.["sessionId"];
+			if (name === undefined || outcome === undefined || typeof sessionID !== "string") return;
+			const summary = verdictSummary(name, {
+				ok: outcome["ok"] !== false,
+				text: typeof outcome["text"] === "string" ? outcome["text"] : "",
+				details: asRecord(outcome["details"]) ?? {},
+			});
+			const subject = typeof record?.["subject"] === "string" ? record["subject"].replace(/^Jev\s*·\s*/u, "") : "";
+			const target = type === "jev.diagnostic" && subject.length > 0 ? subject.slice(0, 40) : summary.target;
+			publishResult(sessionID, { ...summary, ...(target === undefined ? {} : { target }) }, true);
+		},
 		sendMessage(payload) {
 			const record = asRecord(payload);
 			const sessionID = record?.["sessionId"];
@@ -185,6 +251,7 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 		async activate() {
 			const rpc = await ctx.rpc.register(Jevstice, {});
 			emitNotice = notice => rpc.events.emit("notice", { ...notice });
+			if (options.sidebar === true) emitResult = event => rpc.events.emit("result", { ...event });
 			const registrations = [
 				rpc,
 				await ctx.tool.transform(editor => {
@@ -198,12 +265,17 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 							execute: async (input, context) => {
 								const result = asRecord(await tool.execute(context.id, structuredClone(input), context.signal, undefined, hostCtx(context.sessionID)));
 								const details = asRecord(result?.["details"]) ?? {};
+								const text = contentText(result?.["content"]);
+								// OpenCode draws no custom tool row, so the verdict leads the result text.
+								const summary = verdictSummary(displayName(tool.label), { ok: result?.["isError"] !== true, text, details }, input);
+								const line = verdictLine(summary);
+								if (tool.name !== "jev_context") publishResult(context.sessionID, summary, false, details["diagnostics"]);
 								return {
-									content: contentText(result?.["content"]),
+									content: `${line}\n${withoutTrailers(text, details)}`,
 									// OpenCode freezes results and rejects non-JSON metadata (an undefined
 									// value fails the whole session), so hand it a plain JSON copy.
 									metadata: JSON.parse(JSON.stringify({
-										title: `${tool.label}: ${String(details["summary"] ?? "")}`,
+										title: line,
 										summary: details["summary"],
 										kind: details["kind"],
 										resultId: details["resultId"],
@@ -312,6 +384,7 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 			});
 			return () => {
 				emitNotice = undefined;
+				emitResult = undefined;
 				stop.abort();
 				for (const registration of registrations) void registration.dispose();
 			};

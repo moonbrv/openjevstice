@@ -1084,7 +1084,12 @@ export function createJevController(deps: ControllerDeps): JevController {
 				if (activity === undefined) return;
 				autoTriaged.add(state);
 				try {
-					await run("jev_triage", activity)("auto-triage", { request: state.request.text }, undefined, undefined, ctx);
+					const response = asRecord(await run("jev_triage", activity)("auto-triage", { request: state.request.text }, undefined, undefined, ctx));
+					const text = asRecord((response?.["content"] as unknown[] | undefined)?.[0])?.["text"];
+					pi.appendEntry?.("jev.auto-triage", {
+						subject: "Jev · Triage", sessionId: sessionIdOf(ctx),
+						outcome: { ok: response?.["isError"] !== true, text: typeof text === "string" ? text : "", details: asRecord(response?.["details"]) ?? {} },
+					});
 				} catch (error) {
 					pi.logger?.warn?.("jevstice: automatic triage failed", error);
 				}
@@ -1181,9 +1186,9 @@ export function createJevController(deps: ControllerDeps): JevController {
 				catch (error) { return { block: true, reason: `Supervisor admission failed: ${String(error)}` }; }
 				return undefined;
 			});
-			const publishDiagnostic = (state: JevState, type: "jev.diagnostic" | "jev.acceptance", subject: string, outcome: ToolOutcome): void => {
+			const publishDiagnostic = (ctx: unknown, state: JevState, type: "jev.diagnostic" | "jev.acceptance", subject: string, outcome: ToolOutcome): void => {
 				const content = `${subject}\n${outcome.text}`;
-				try { pi.appendEntry?.(type, { subject, outcome }); }
+				try { pi.appendEntry?.(type, { subject, outcome, sessionId: sessionIdOf(ctx) }); }
 				catch (error) { pi.logger?.warn?.("jevstice: could not archive a background diagnostic", error); }
 				const kind = diagnosticKind(outcome);
 				if (type === "jev.diagnostic" && (kind === "failed" || kind === "inconclusive")) {
@@ -1213,7 +1218,7 @@ export function createJevController(deps: ControllerDeps): JevController {
 					state.diagnostics!.work.not_checked -= 1;
 					recordDiagnostic(state, outcome, true);
 					recordRecovery(state, "action-diagnostic", action, outcome);
-					publishDiagnostic(state, "jev.diagnostic", `Jev · ${tool} ${action.target.slice(0, 90)}`, outcome);
+					publishDiagnostic(ctx, state, "jev.diagnostic", `Jev · ${tool} ${action.target.slice(0, 90)}`, outcome);
 				};
 				void actionCheck(activitiesFor(ctx), snapshot, action, input, (digest, part) => {
 					const journal = diagnosticResults.get(state);
@@ -1297,7 +1302,7 @@ export function createJevController(deps: ControllerDeps): JevController {
 				if (previous?.binding === binding || outcomeInFlight.get(state)?.binding === binding) return;
 				void checkObservedOutcome(ctx, state, true).then(outcome => {
 					if (!current(ctx, state) || outcomeBinding(state) !== binding || outcome.details?.["kind"] === "stale") return;
-					publishDiagnostic(state, "jev.acceptance", outcome.details?.["check"] === "planned_outcome" ? "Jev · Plan acceptance" : "Jev · Observed outcome", outcome);
+					publishDiagnostic(ctx, state, "jev.acceptance", outcome.details?.["check"] === "planned_outcome" ? "Jev · Plan acceptance" : "Jev · Observed outcome", outcome);
 				}).catch(error => pi.logger?.warn?.("jevstice: could not settle automatic acceptance", error));
 			};
 			pi.on("context", async (event, ctx) => {

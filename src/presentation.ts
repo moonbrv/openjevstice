@@ -80,7 +80,7 @@ export type MessagePresentationRenderer = (
 	theme?: PresentationTheme,
 ) => DisplayComponent | undefined;
 
-type DisplayTone = "success" | "warning" | "error" | "info" | "muted";
+export type DisplayTone = "success" | "warning" | "error" | "info" | "muted";
 
 interface Verdict {
 	label: string;
@@ -197,6 +197,39 @@ function verdictOf(outcome: ToolOutcome, partial: boolean): Verdict {
 /** The plain verdict used in model-visible details and compact fallbacks. */
 export function outcomeSummary(outcome: ToolOutcome): string {
 	return verdictOf(outcome, false).label;
+}
+
+/** One Jev result as plain parts, for hosts that cannot draw a native row (OpenCode). */
+export interface VerdictSummary {
+	name: string;
+	target?: string;
+	verdict: string;
+	tone: DisplayTone;
+	resultId?: string;
+}
+
+/** `Jev plan review` -> `Plan review`. */
+export function displayName(label: string): string {
+	const name = label.replace(/^Jev\s+/u, "");
+	return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+export function verdictSummary(name: string, outcome: ToolOutcome, args?: unknown): VerdictSummary {
+	const details = asRecord(outcome.details) ?? {};
+	const verdict = verdictOf(outcome, false);
+	const target = targetFor(args, details);
+	const resultId = typeof details["resultId"] === "string" ? details["resultId"] : undefined;
+	return {
+		name, verdict: verdict.label, tone: verdict.tone,
+		...(target === undefined ? {} : { target }),
+		...(resultId === undefined ? {} : { resultId }),
+	};
+}
+
+/** `Jev · Plan review · detail · Inconclusive · result-13` */
+export function verdictLine(summary: VerdictSummary): string {
+	return ["Jev", summary.name, summary.target, summary.verdict, summary.resultId]
+		.filter((part): part is string => part !== undefined && part.length > 0).join(SEP);
 }
 
 /** A short identification of what was judged; never an arbitrary payload dump. */

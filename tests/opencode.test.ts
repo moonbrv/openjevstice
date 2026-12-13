@@ -17,7 +17,7 @@ const deepFreeze = <T>(value: T): T => {
 
 type Fn = (...args: any[]) => any;
 
-async function bridge(parents: Record<string, string> = {}) {
+async function bridge(parents: Record<string, string> = {}, options: { sidebar?: boolean } = {}) {
 	const directory = await mkdtemp(join(tmpdir(), "jev-opencode-"));
 	const tools = new Map<string, { execute: Fn; input: unknown; options: unknown }>();
 	const hooks = new Map<string, Fn>();
@@ -40,7 +40,7 @@ async function bridge(parents: Record<string, string> = {}) {
 		},
 		event: { subscribe: async function* () {} },
 	};
-	const host = createOpenCodeHost(ctx as never, { codemode: false });
+	const host = createOpenCodeHost(ctx as never, { codemode: false, ...options });
 	const { judge, calls } = answeringJudge({
 		triage: { probability: 0.95 },
 		needs_development: { probability: 0.95 },
@@ -55,7 +55,7 @@ async function bridge(parents: Record<string, string> = {}) {
 		return deepFreeze(result) as { content: string; metadata: Record<string, unknown> };
 	};
 	const hook = (name: string, event: Record<string, unknown>) => hooks.get(name)!({ sessionID, ...event });
-	return { directory, tools, hooks, commands, synthetic, notices, calls, call, hook, sessionID };
+	return { directory, host, tools, hooks, commands, synthetic, notices, calls, call, hook, sessionID };
 }
 
 describe("OpenCode bridge", () => {
@@ -228,5 +228,56 @@ describe("OpenCode bridge", () => {
 		const tools: Record<string, unknown> = { jev_requirements: {}, read: {} };
 		await hook("session.context", { system: [], messages: [], tools });
 		expect(Object.keys(tools).sort()).toEqual(["jev_requirements", "read"]);
+	});
+
+	const results = (notices: { name: string; data: unknown }[]) =>
+		notices.filter(entry => entry.name === "result").map(entry => entry.data as Record<string, unknown>);
+
+	test("a Jev result starts with its verdict line and drops the trailer lines", async () => {
+		const { hook, call } = await bridge();
+		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
+		await hook("session.context", { system: [], messages: [] });
+		const result = await call("jev_requirements", { items: [{ text: "A coverage dashboard is shown.", source: "coverage dashboard" }] });
+		const [first, ...rest] = result.content.split("\n");
+		expect(first).toMatch(/^Jev · Requirements · 1 item · Passed · result-\d+$/u);
+		expect(rest.join("\n")).toContain("Requirements approved");
+		expect(result.content).not.toMatch(/\n(Decision|Jev result): /u);
+		expect(result.metadata["title"]).toBe(first);
+	});
+
+	test("with the default options no sidebar event is sent", async () => {
+		const { hook, call, notices, host } = await bridge();
+		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
+		await hook("session.context", { system: [], messages: [] });
+		await call("jev_requirements", { items: [{ text: "A coverage dashboard is shown.", source: "coverage dashboard" }] });
+		host.appendEntry!("jev.acceptance", { subject: "Jev · Observed outcome", sessionId: "ses_1", outcome: { ok: true, text: "ok", details: { approved: true } } });
+		await hook("session.experimental.idle", { background: [] });
+		await settle();
+		expect(results(notices)).toEqual([]);
+	});
+
+	test("with sidebar on, each check sends one short event and context reads send none", async () => {
+		const { hook, call, notices, sessionID } = await bridge({}, { sidebar: true });
+		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
+		await hook("session.context", { system: [], messages: [] });
+		await call("jev_requirements", { items: [{ text: "A coverage dashboard is shown.", source: "coverage dashboard" }] });
+		await call("jev_context", { action: "list" });
+		const sent = results(notices);
+		expect(sent).toHaveLength(1);
+		expect(sent[0]).toMatchObject({ sessionID, name: "Requirements", verdict: "Passed", tone: "success", automatic: false, target: "1 item" });
+		expect(sent[0]!["resultId"]).toMatch(/^result-\d+$/u);
+		expect(sent[0]!["checks"]).toMatchObject({ passed: expect.any(Number), failed: expect.any(Number) });
+		expect(Object.keys(sent[0]!)).not.toContain("text");
+	});
+
+	test("with sidebar on, automatic triage and background checks are sent as automatic", async () => {
+		const { hook, host, notices, sessionID } = await bridge({}, { sidebar: true });
+		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
+		await hook("session.context", { system: [], messages: [] });
+		await hook("session.experimental.idle", { background: [] });
+		host.appendEntry!("jev.diagnostic", { subject: "Jev · edit src/dash.ts", sessionId: sessionID, outcome: { ok: true, text: "off course", details: { kind: "refusal", approved: false } } });
+		const sent = results(notices);
+		expect(sent.map(event => [event["name"], event["automatic"]])).toEqual([["Triage", true], ["Action check", true]]);
+		expect(sent[1]).toMatchObject({ target: "edit src/dash.ts", verdict: "Findings", tone: "error" });
 	});
 });

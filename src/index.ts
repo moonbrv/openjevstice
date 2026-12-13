@@ -8,6 +8,7 @@
  *   or `TYPESAFE_API_KEY_COMMAND`) or `"providerID/modelID"` for an OpenCode decision model such as
  *   `"opencode/jev-1.13"`.
  * - `codemode`: `true` lists the Jev tools in Code Mode (`tools.jev.*`) instead of as direct tools.
+ * - `sidebar`: `true` shows each Jev result in the TUI sidebar (default `false`). Display only; no model tokens.
  *
  * With no judge available the plugin still loads; every submission then reports an unavailable
  * check, which is never an approval and never blocks work.
@@ -42,7 +43,7 @@ export default Plugin.define({
 		const judge = judgeOption === "typesafe"
 			? createTypeSafeJudge({ resolveKey: memoizedApiKeyResolver(process.env), model: POLICY.defaultModel })
 			: createOpenCodeJudge(ctx.experimental.generate.decisions as unknown as GenerateDecisions, judgeOption);
-		const host = createOpenCodeHost(ctx, { codemode: ctx.options["codemode"] === true });
+		const host = createOpenCodeHost(ctx, { codemode: ctx.options["codemode"] === true, sidebar: ctx.options["sidebar"] === true });
 		createJevController({
 			judge,
 			config: loadJevConfig({ cwd: directory }),
