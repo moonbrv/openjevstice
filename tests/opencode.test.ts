@@ -77,6 +77,16 @@ describe("OpenCode bridge", () => {
 		}
 	});
 
+	test("tool metadata is plain JSON even when the result has no kind or resultId", async () => {
+		const { call } = await bridge();
+		// OpenCode validates metadata as JSON and fails the whole session on an undefined value.
+		const isJson = (value: unknown): boolean =>
+			value === null || ["string", "number", "boolean"].includes(typeof value) ||
+			(Array.isArray(value) ? value.every(isJson) : typeof value === "object" && Object.values(value as object).every(isJson));
+		const result = await call("jev_context", { action: "list" });
+		expect(isJson(result.metadata)).toBe(true);
+	});
+
 	test("the prompt injects the workflow once and owner-only notices never reach the model", async () => {
 		const { hook, commands, synthetic, sessionID } = await bridge();
 		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });

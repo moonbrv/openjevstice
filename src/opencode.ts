@@ -172,15 +172,16 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 								const details = asRecord(result?.["details"]) ?? {};
 								return {
 									content: contentText(result?.["content"]),
-									// OpenCode freezes results; never hand it live controller state.
-									metadata: structuredClone({
+									// OpenCode freezes results and rejects non-JSON metadata (an undefined
+									// value fails the whole session), so hand it a plain JSON copy.
+									metadata: JSON.parse(JSON.stringify({
 										title: `${tool.label}: ${String(details["summary"] ?? "")}`,
 										summary: details["summary"],
 										kind: details["kind"],
 										resultId: details["resultId"],
 										diagnostics: details["diagnostics"],
 										isError: result?.["isError"] === true,
-									}),
+									})),
 								};
 							},
 						});
