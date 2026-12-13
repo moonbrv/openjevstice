@@ -23,6 +23,7 @@
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Plugin } from "@opencode/plugin";
 import type { PiApi, PiToolDefinition, SchemaBuilder } from "./controller.js";
+import { Jevstice, type Notice } from "./rpc.js";
 import { jsonSchemaBuilder, toJsonSchema } from "./schema.js";
 import { asRecord } from "./types.js";
 
@@ -69,10 +70,18 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 
 	const log = (...args: unknown[]): void => console.warn("jevstice:", ...args);
 
-	/** Owner-facing notice: shown in the session, removed from every model request, starts no turn. */
+	/** Emits a live notice to the TUI part; set once `activate` registers the RPC. */
+	let emitNotice: ((notice: Notice) => Promise<void>) | undefined;
+
+	/**
+	 * Owner-facing notice: removed from every model request, starts no turn. The synthetic message
+	 * keeps it in the session history but waits in the inbox until the next wake, so the TUI part
+	 * also gets it as a live event and shows it at once.
+	 */
 	const notifyOwner = (sessionID: string, text: string, type: string): void => {
 		void ctx.session.synthetic({ sessionID, text, metadata: { jevstice: OWNER_ONLY, type }, resume: false })
 			.catch(error => log("could not deliver a session message", error));
+		void emitNotice?.({ sessionID, type, text }).catch(error => log("could not emit a notice", error));
 	};
 
 	/** The per-call host context the controller reads (`sessionManager`, `ui`, `isIdle`). */
@@ -158,7 +167,10 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 			notifyOwner(sessionID, text, typeof record?.["customType"] === "string" ? record["customType"] : "jev");
 		},
 		async activate() {
+			const rpc = await ctx.rpc.register(Jevstice, {});
+			emitNotice = notice => rpc.events.emit("notice", { ...notice });
 			const registrations = [
+				rpc,
 				await ctx.tool.transform(editor => {
 					editor.namespace({ name: "jev", description: "Jevstice diagnostic checks. Advisory only: no verdict grants or withholds permission." });
 					for (const tool of tools) {
@@ -272,6 +284,7 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 				if (!stop.signal.aborted) log("session event stream ended", error);
 			});
 			return () => {
+				emitNotice = undefined;
 				stop.abort();
 				for (const registration of registrations) void registration.dispose();
 			};

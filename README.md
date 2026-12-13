@@ -146,7 +146,7 @@ Add `.opencode/jev/` to `.gitignore` if you don't want to commit them.
 ## Differences from upstream
 
 - **No strict autonomy supervisor.** Upstream's optional Linux supervisor (`autonomy/`) drives an OMP RPC child process and is not ported. The controller keeps its runtime seam, so the strict-mode tests still run against a fake runtime.
-- **Owner notices are queued.** `/jev-status` and `/jev` replies are synthetic messages that start no turn. OpenCode delivers them at the session's next wake. They are always removed from model requests.
+- **Owner notices show in the TUI.** `/jev-status` and `/jev` replies open a dialog in the TUI at once, through the plugin's TUI part and its `jevstice` RPC `notice` event. Jev warnings show as a toast. Each notice is also a synthetic message that starts no turn, so it stays in the session history. OpenCode adds that message at the session's next wake, and other clients only see it then. Notices are always removed from model requests.
 - **No OMP background jobs.** OMP async job receipts and the `wait` tool have no OpenCode equivalent. A `shell` call with `background: true` is recorded with a note that its output was not observed.
 - **No custom TUI rendering.** Each tool returns its full text plus `metadata` (`title`, `summary`, `kind`, `resultId`, `diagnostics`).
 - Jev's own tool calls are never counted as workspace effects. Upstream counted direct `jev_fact_check`, `jev_issue` and `jev_todo` calls as consequential.

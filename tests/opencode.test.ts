@@ -23,9 +23,11 @@ async function bridge() {
 	const hooks = new Map<string, Fn>();
 	const commands = new Map<string, Fn>();
 	const synthetic: Record<string, unknown>[] = [];
+	const notices: { name: string; data: unknown }[] = [];
 	const registration = { dispose: async () => {} };
 	const ctx = {
 		location: { directory },
+		rpc: { register: async () => ({ ...registration, events: { emit: async (name: string, data: unknown) => { notices.push({ name, data }); } } }) },
 		tool: {
 			transform: async (fn: Fn) => { fn({ namespace: () => {}, add: (tool: any) => tools.set(`jev_${tool.name}`, tool) }); return registration; },
 			hook: async (name: string, fn: Fn) => { hooks.set(`tool.${name}`, fn); return registration; },
@@ -51,7 +53,7 @@ async function bridge() {
 		return deepFreeze(result) as { content: string; metadata: Record<string, unknown> };
 	};
 	const hook = (name: string, event: Record<string, unknown>) => hooks.get(name)!({ sessionID, ...event });
-	return { directory, tools, hooks, commands, synthetic, calls, call, hook, sessionID };
+	return { directory, tools, hooks, commands, synthetic, notices, calls, call, hook, sessionID };
 }
 
 describe("OpenCode bridge", () => {
@@ -85,6 +87,14 @@ describe("OpenCode bridge", () => {
 			(Array.isArray(value) ? value.every(isJson) : typeof value === "object" && Object.values(value as object).every(isJson));
 		const result = await call("jev_context", { action: "list" });
 		expect(isJson(result.metadata)).toBe(true);
+	});
+
+	test("/jev-status also emits a live notice, so the TUI can show it before the next prompt", async () => {
+		const { commands, notices, sessionID } = await bridge();
+		await commands.get("jev-status")!({ sessionID, prompt: { text: "" }, delivery: "queue" });
+		await Promise.resolve();
+		expect(notices.at(-1)).toMatchObject({ name: "notice", data: { sessionID, type: "jev.status" } });
+		expect((notices.at(-1)!.data as { text: string }).text).toContain("Session mode: on.");
 	});
 
 	test("the prompt injects the workflow once and owner-only notices never reach the model", async () => {
