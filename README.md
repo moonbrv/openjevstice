@@ -55,7 +55,7 @@ How well the agent acts on this feedback depends on the model. Stronger models u
 
 ### Limits
 
-Jevstice sees tool calls and their results, not the model's reasoning. It can't authenticate evidence or prove code correct: a passing check means the recorded evidence supported the claim, nothing more. The 15 tool descriptions add to every request's context. Set `"codemode": true` to move them into Code Mode instead. Use `/jev off` for sessions where you don't want checks.
+Jevstice sees tool calls and their results, not the model's reasoning. It can't authenticate evidence or prove code correct: a passing check means the recorded evidence supported the claim, nothing more. The 15 short tool descriptions (about 4,500 characters) add to every request's context. Set `"codemode": true` to move them into Code Mode instead. Use `/jev off` for sessions where you don't want checks.
 
 ## Install
 
@@ -87,10 +87,12 @@ If the key is missing or rejected, checks report `unavailable`. Work continues.
 
 ## What it adds
 
-- **15 tools**, `jev_triage` through `jev_todo`. They are the same tools with the same schemas as upstream (see the [upstream tool table](https://github.com/veschin/jevstice#tools)).
+- **15 tools**, `jev_triage` through `jev_todo`. They are the same tools with the same schemas as upstream 2.5.0 (see the [upstream tool table](https://github.com/veschin/jevstice#tools)). In the `detail` phase, `jev_plan_review` takes `topic` for one step or `topics` for several disjoint sections in one call; approved steps stand when others are rejected.
 - **Commands**: `/jev` (show the mode), `/jev off`, `/jev on`, and `/jev-status` (coverage, findings and estimated spend).
 - **Skill** `jevstice`, registered by the plugin. Load it with the `skill` tool.
-- **Workflow injection**. After a development request, a short workflow note (requirements first, `jev_acceptance {"aspect":"outcome"}` at the end) is added to the system prompt. Research turns also get a fact-check reminder.
+- **Workflow injection**. A short workflow note (requirements first for a project change, `jev_acceptance {"aspect":"outcome"}` at the end, `jev_fact_check` for research) is added to the system prompt of every prompt, so the prompt prefix stays cacheable. Once requirements or plan steps are approved, they are added as a checklist while they belong to the current task.
+- **Automatic triage**. After the first turn of a development request, Jevstice registers the task by itself in the background, so requirements, plan review and the completion review have a task to bind to. A later `jev_triage` reports the registered task without judging again.
+- **Subagents stay clean**. A session with a parent session (a subagent) gets no `jev_*` tools, no Jev guidance and no automatic triage.
 - **Observation**. `shell`, `write`, `edit`, `read` and `webfetch` results are recorded as execution, code and source evidence for acceptance and fact-checks. After an edit, earlier verification evidence counts as stale. With an approved plan, consequential calls get background action checks.
 
 ### How OMP concepts map to OpenCode V2
@@ -101,6 +103,8 @@ If the key is missing or rejected, checks report `unavailable`. Work continues.
 | `registerCommand` | `ctx.command.transform` |
 | `input` | `session.hook("prompt")` |
 | `before_agent_start` system prompt | first `session.hook("context")` after a prompt, `event.system` |
+| `turn_end` | every later `session.hook("context")` (not awaited), and `experimental.idle` before `session_stop` |
+| `ctx.agent.kind === "sub"` / `setActiveTools` | `parentID` from `ctx.session.get`; `jev_*` keys removed from the context hook's `event.tools` |
 | `context` hidden messages | `session.hook("context")`, appended to `event.system` |
 | `tool_call` / `tool_result` | `tool.hook("execute.before")` / `tool.hook("execute.after")` |
 | `session_stop` (`continue`) | `session.hook("experimental.idle")` + `ctx.session.synthetic` |
@@ -149,6 +153,9 @@ Add `.opencode/jev/` to `.gitignore` if you don't want to commit them.
 - **Owner notices show in the TUI.** `/jev-status` and `/jev` replies open a dialog in the TUI at once, through the plugin's TUI part and its `jevstice` RPC `notice` event. Jev warnings show as a toast. Each notice is also a synthetic message that starts no turn, so it stays in the session history. OpenCode adds that message at the session's next wake, and other clients only see it then. Notices are always removed from model requests.
 - **No OMP background jobs.** OMP async job receipts and the `wait` tool have no OpenCode equivalent. A `shell` call with `background: true` is recorded with a note that its output was not observed.
 - **No custom TUI rendering.** Each tool returns its full text plus `metadata` (`title`, `summary`, `kind`, `resultId`, `diagnostics`).
+- **No `@judge` role.** Upstream 2.5.0 picks the judge model from the host's `judge` role (`ctx.models.resolve("@judge")`). OpenCode has no such role; use the `judge` option.
+- **No `git-rev://` citations.** Upstream cites a native `read` with `rev`. OpenCode's `read` has no `rev` argument, so the vendored code is inert and the guidance doesn't mention it.
+- **Subagent tools in Code Mode.** With `"codemode": true` the Jev tools live in the Code Mode catalog, which the context hook can't edit, so a subagent can still see them there.
 - Jev's own tool calls are never counted as workspace effects. Upstream counted direct `jev_fact_check`, `jev_issue` and `jev_todo` calls as consequential.
 
 ## Development
@@ -159,7 +166,7 @@ bun test           # unit, controller, Gherkin scenarios and the OpenCode bridge
 bun run typecheck
 ```
 
-`src/opencode.ts` (bridge), `src/schema.ts` (JSON Schema builder), `src/opencodeJudge.ts` and `src/index.ts` are new. Everything else under `src/` is vendored from upstream commit `0dddeaf` with small edits: paths, guidance text, read-only OpenCode tool names, `node:fs` instead of `Bun.file`, and a session-bound `sendMessage`.
+`src/opencode.ts` (bridge), `src/schema.ts` (JSON Schema builder), `src/opencodeJudge.ts` and `src/index.ts` are new. Everything else under `src/` is vendored from upstream Jevstice 2.5.0 (commit `e435f84`) with small edits: paths, guidance text, read-only OpenCode tool names, `node:fs` instead of `Bun.file`, and a session-bound `sendMessage`.
 
 ## License
 

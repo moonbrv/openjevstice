@@ -10,6 +10,8 @@
  * | -------------------- | ------------------------------------------------------------- |
  * | `input`              | `session.hook("prompt")`                                      |
  * | `before_agent_start` | first `session.hook("context")` after an admitted prompt      |
+ * | `turn_end`           | every later `session.hook("context")` (not awaited), and      |
+ * |                      | `session.hook("experimental.idle")` before `session_stop`     |
  * | `context`            | every `session.hook("context")`; additions go to `system`     |
  * | `tool_call`          | `tool.hook("execute.before")`                                 |
  * | `tool_result`        | `tool.hook("execute.after")`                                  |
@@ -19,6 +21,9 @@
  * OpenCode tool names and arguments are translated to the vocabulary the classifiers in `gates.ts`
  * read (`shell` -> `bash`, `webfetch` -> `read` of a URL, `subagent` -> `task`). Jev never blocks
  * a call: the hooks only observe.
+ *
+ * A session with a `parentID` is a subagent: the host context reports `agent.kind = "sub"`, the
+ * `jev_*` tools are removed from its requests and it receives no Jev guidance.
  */
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Plugin } from "@opencode/plugin";
@@ -67,6 +72,8 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 	const busy = new Set<string>();
 	const pendingPrompt = new Map<string, string>();
 	const injected = new Map<string, string[]>();
+	/** Sessions that have a parent session; looked up once per session. */
+	const subagents = new Set<string>();
 
 	const log = (...args: unknown[]): void => console.warn("jevstice:", ...args);
 
@@ -86,6 +93,7 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 
 	/** The per-call host context the controller reads (`sessionManager`, `ui`, `isIdle`). */
 	const hostCtx = (sessionID: string): unknown => ({
+		agent: { kind: subagents.has(sessionID) ? "sub" : "main" },
 		sessionManager: { getSessionId: () => sessionID, getArtifactsDir: () => artifactsDir },
 		ui: {
 			notify: (text: string, level?: string) => {
@@ -112,6 +120,13 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 	const ensureSession = async (sessionID: string): Promise<void> => {
 		if (seen.has(sessionID)) return;
 		seen.add(sessionID);
+		try {
+			const info = asRecord(await ctx.session.get({ sessionID }));
+			if (typeof info?.["parentID"] === "string" && info["parentID"].length > 0) subagents.add(sessionID);
+		} catch (error) {
+			// Unknown parentage keeps the main-session behavior.
+			log("could not read session info", error);
+		}
 		await emit("session_start", {}, sessionID);
 	};
 
@@ -120,6 +135,7 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 		busy.delete(sessionID);
 		pendingPrompt.delete(sessionID);
 		injected.delete(sessionID);
+		subagents.delete(sessionID);
 	};
 
 	const absolute = (path: string): string => isAbsolute(path) ? path : resolve(directory, path);
@@ -228,6 +244,15 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 						const [result] = await emit("before_agent_start", { reason: "prompt", prompt, systemPrompt: [] }, sessionID);
 						const policy = asRecord(result)?.["systemPrompt"];
 						injected.set(sessionID, Array.isArray(policy) ? policy.filter((entry): entry is string => typeof entry === "string") : []);
+					} else {
+						// A later request in the same execution means the previous turn ended. Automatic
+						// triage runs in the background so the model request is not delayed.
+						void emit("turn_end", {}, sessionID);
+					}
+					const subagent = subagents.has(sessionID);
+					if (subagent) {
+						// A subagent carries none of the diagnostic schemas.
+						for (const name of Object.keys(event.tools)) if (name.startsWith("jev_")) delete event.tools[name];
 					}
 					// OMP's context event appended hidden custom messages; here they become system text.
 					const [extra] = await emit("context", { messages: [] }, sessionID);
@@ -235,7 +260,7 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 						const content = asRecord(value)?.["content"];
 						return typeof content === "string" ? [content] : [];
 					});
-					const texts = [...(injected.get(sessionID) ?? []), ...added];
+					const texts = subagent ? [] : [...(injected.get(sessionID) ?? []), ...added];
 					if (texts.length > 0) event.system.push({ type: "text", text: texts.join("\n\n") });
 					// Owner-only notices (status, mode) never reach the model.
 					for (let index = event.messages.length - 1; index >= 0; index -= 1) {
@@ -265,6 +290,8 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 					const sessionID = event.sessionID;
 					busy.delete(sessionID);
 					if (!seen.has(sessionID)) return;
+					// A turn without tool calls ends here; triage must exist before the completion review.
+					await emit("turn_end", {}, sessionID);
 					const [result] = await emit("session_stop", {}, sessionID);
 					const decision = asRecord(result);
 					// The research reminder gets one follow-up; a synthetic message continues the same execution.

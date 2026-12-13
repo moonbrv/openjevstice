@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { createJevController } from "../src/controller.js";
 import { answeringJudge, boundaryConfig, fakeArtifacts, fakeCtx, fakePi, fakeZod, stopEvent, toolDetails, toolResultEvent, until, type FakePi } from "./helpers.js";
 import type { Judge } from "../src/judge.js";
@@ -197,6 +197,22 @@ describe("ordinary background effects", () => {
 		expect(state["pendingEffects"]).toEqual([{ jobId: "bg-report", tool: "bash" }]);
 	});
 
+	test("acceptance cannot forget an active job after ten minutes or discard its late write", async () => {
+		const { pi, ctx } = harness();
+		await pi.emit("tool_result", launch("slow-report"), ctx);
+		const later = Date.now() + 601_000;
+		const clock = spyOn(Date, "now").mockReturnValue(later);
+		try {
+			const attempt = await pi.callTool("jev_acceptance", { aspect: "outcome" }, ctx);
+			expect(toolDetails(attempt)["prerequisite"]).toBe(true);
+			expect((await inspect(pi, ctx))["pendingEffects"]).toEqual([{ jobId: "slow-report", tool: "bash" }]);
+			await pi.emit("context", { messages: [completed("slow-report")] }, ctx);
+			expect(await inspect(pi, ctx)).toMatchObject({ revision: 2, pendingEffects: [] });
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
 	test("only a matching terminal job settles the original effect and advances evidence once", async () => {
 		const { pi, ctx } = harness();
 		await pi.emit("tool_result", launch("bg-report"), ctx);
@@ -293,12 +309,18 @@ test("re-observing the same request while two checks are queued does not stale e
 });
 
 describe("lean ordinary workflow", () => {
-	test("a quiet read does not receive the development manual", async () => {
+	test("a quiet read keeps a stable systemPrompt without the full development manual", async () => {
 		const { pi, ctx } = harness();
-		const [result] = await pi.emit("before_agent_start", {
+		const [quiet] = await pi.emit("before_agent_start", {
 			reason: "prompt", prompt: "Read the existing report", systemPrompt: ["host policy"],
 		}, ctx);
-		expect(result).toEqual({ systemPrompt: ["host policy"] });
+		const [judged] = await pi.emit("before_agent_start", {
+			reason: "prompt", prompt: "Implement the report", systemPrompt: ["host policy"],
+		}, ctx);
+		expect(quiet).toEqual(judged);
+		const prompt = (quiet as { systemPrompt: string[] }).systemPrompt.join("\n");
+		expect(prompt).toContain("host policy");
+		expect(prompt).not.toContain("jev_plan_review");
 	});
 
 	test("requirements can start a task without a separate triage call", async () => {

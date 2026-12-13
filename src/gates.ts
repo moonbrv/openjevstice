@@ -110,6 +110,7 @@ const NON_MUTATING_PROGRAMS: Record<string, true> = {
 	sort: true,
 	grep: true,
 	rg: true,
+	fd: true,
 	which: true,
 	type: true,
 	printenv: true,
@@ -283,6 +284,7 @@ const PROGRAM_WRITE_OPTIONS: Record<string, Record<string, true>> = {
 	tree: { "-o": true },
 	file: { "-C": true, "--compile": true },
 	rg: { "--pre": true, "--hostname-bin": true },
+	fd: { "-x": true, "-X": true, "--exec": true, "--exec-batch": true },
 };
 
 function isProgramWriteOption(program: string, word: ShellWord): boolean {
@@ -292,6 +294,7 @@ function isProgramWriteOption(program: string, word: ShellWord): boolean {
 	const equals = word.text.indexOf("=");
 	if (equals > 0 && options[word.text.slice(0, equals)] === true) return true;
 	if (word.text.startsWith("--") || word.text.length < 2) return false;
+	if (program === "fd" && /^-[^-]*[xX]/u.test(word.text)) return true;
 	return options[word.text.slice(0, 2)] === true;
 }
 
@@ -580,6 +583,18 @@ function commandEffects(command: string): number {
 			continue;
 		}
 		if (character === "<" || character === ">") {
+			// Safe null/fd-dup redirects (2>/dev/null, >/dev/null, 2>&1) cannot mutate the working tree.
+			if (character === ">") {
+				const fdPrefix = word.content && !word.quoted && !word.expanded && (word.text === "1" || word.text === "2");
+				const rest = command.slice(index);
+				const safeMatch = /^(?:>&[12]|>\s*\/dev\/null)(?=$|[\s;|&])/.exec(rest);
+				if (safeMatch !== null && (!word.content || fdPrefix)) {
+					if (fdPrefix) word = { text: "", content: false, quoted: false, expanded: false, dynamic: false };
+					else flushWord();
+					index += safeMatch[0].length;
+					continue;
+				}
+			}
 			flushWord();
 			unsafe = true;
 			index += 1;

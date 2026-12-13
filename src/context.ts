@@ -237,7 +237,9 @@ const sourceId = (id: unknown): string => {
 	return id;
 };
 
-const readRecord = (dir: string, id: unknown): { record: StoredRecord; bytes: string } => {
+type VerifiedRecord = { record: StoredRecord; bytes: string };
+
+const readRecord = (dir: string, id: unknown, cached?: VerifiedRecord): VerifiedRecord => {
 	const key = sourceId(id);
 	const path = join(dir, `${key}${RECORD_SUFFIX}`);
 	const stat = lstatOrNull(path);
@@ -250,6 +252,7 @@ const readRecord = (dir: string, id: unknown): { record: StoredRecord; bytes: st
 	} catch (error) {
 		return failWith("read", path, error);
 	}
+	if (cached?.bytes === bytes) return cached;
 	return { record: verifyRecord(parseRecord(bytes, key), key), bytes };
 };
 
@@ -318,6 +321,8 @@ const compareIds = (left: StoredRecord, right: StoredRecord): number => (left.id
 /** Create the archive rooted at `cwd`; all operations are synchronous and fail with an explicit Error. */
 export const createContextArchive = (cwd: string): ContextArchive => {
 	const root = resolve(cwd);
+	// Only identical bytes can reuse verification. A timestamp is not an integrity check.
+	const recordCache = new Map<string, VerifiedRecord>();
 	const put = (input: Omit<ContextSource, "id" | "digest">): ContextSource => {
 		const record = buildRecord(input);
 		const dir = resolveArchive(root, true);
@@ -332,22 +337,34 @@ export const createContextArchive = (cwd: string): ContextArchive => {
 			if (existing.bytes !== bytes) fail(`record ${record.id} already exists with different bytes`);
 			return toSource(existing.record);
 		}
+		recordCache.set(record.id, { record, bytes });
 		return toSource(record);
 	};
 	const list = (): ContextSource[] => {
 		const dir = resolveArchive(root, false);
-		if (dir === null) return [];
-		const records = readDirectory(dir).map((name) => {
+		if (dir === null) {
+			recordCache.clear();
+			return [];
+		}
+		const seen = new Set<string>();
+		const records: StoredRecord[] = [];
+		for (const name of readDirectory(dir)) {
+			if (name === ".DS_Store") continue;
 			if (!name.endsWith(RECORD_SUFFIX)) fail(`archive entry ${JSON.stringify(name)} is not a context record: expected <64 lowercase hex>${RECORD_SUFFIX}`);
-			return readRecord(dir, name.slice(0, -RECORD_SUFFIX.length)).record;
-		});
+			const id = name.slice(0, -RECORD_SUFFIX.length);
+			seen.add(id);
+			const loaded = readRecord(dir, id, recordCache.get(id));
+			recordCache.set(id, loaded);
+			records.push(loaded.record);
+		}
+		for (const key of recordCache.keys()) if (!seen.has(key)) recordCache.delete(key);
 		return records.sort(compareRecords).map(toSource);
 	};
 	const read = (id: string): ContextSource => {
 		const key = sourceId(id);
 		const dir = resolveArchive(root, false);
 		if (dir === null) fail(`record ${key} is not in the archive`);
-		return toSource(readRecord(dir, key).record);
+		return toSource(readRecord(dir, key, recordCache.get(key)).record);
 	};
 	return { put, list, read };
 };

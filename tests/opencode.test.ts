@@ -17,7 +17,7 @@ const deepFreeze = <T>(value: T): T => {
 
 type Fn = (...args: any[]) => any;
 
-async function bridge() {
+async function bridge(parents: Record<string, string> = {}) {
 	const directory = await mkdtemp(join(tmpdir(), "jev-opencode-"));
 	const tools = new Map<string, { execute: Fn; input: unknown; options: unknown }>();
 	const hooks = new Map<string, Fn>();
@@ -36,20 +36,22 @@ async function bridge() {
 		session: {
 			hook: async (name: string, fn: Fn) => { hooks.set(`session.${name}`, fn); return registration; },
 			synthetic: async (message: Record<string, unknown>) => { synthetic.push(message); return {}; },
+			get: async ({ sessionID }: { sessionID: string }) => ({ id: sessionID, ...(parents[sessionID] ? { parentID: parents[sessionID] } : {}) }),
 		},
 		event: { subscribe: async function* () {} },
 	};
 	const host = createOpenCodeHost(ctx as never, { codemode: false });
 	const { judge, calls } = answeringJudge({
 		triage: { probability: 0.95 },
+		needs_development: { probability: 0.95 },
 		coverage: { probability: 0.95 },
-		item_1: { label: "supported" },
+		item_1: { label: "supported", probability: 0.95 },
 	});
 	createJevController({ judge, config: boundaryConfig(), zod: host.zod }).register(host);
 	await host.activate();
 	const sessionID = "ses_1";
-	const call = async (name: string, input: unknown) => {
-		const result = await tools.get(name)!.execute(deepFreeze(structuredClone(input)), deepFreeze({ id: `call-${Math.random()}`, sessionID }));
+	const call = async (name: string, input: unknown, session: string = sessionID) => {
+		const result = await tools.get(name)!.execute(deepFreeze(structuredClone(input)), deepFreeze({ id: `call-${Math.random()}`, sessionID: session }));
 		return deepFreeze(result) as { content: string; metadata: Record<string, unknown> };
 	};
 	const hook = (name: string, event: Record<string, unknown>) => hooks.get(name)!({ sessionID, ...event });
@@ -161,5 +163,70 @@ describe("OpenCode bridge", () => {
 		await hook("tool.execute.after", deepFreeze({ tool: "write", input, id: "w-1", status: "completed", result: { content: "ok" } }));
 		const status = await call("jev_context", { action: "list" });
 		expect(status.content).toMatch(/Work: 0 total/u);
+	});
+	/** Let a background (not awaited) hook handler finish. */
+	const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+	const triageQuestions = (calls: readonly { questions: readonly { name: string }[] }[]) =>
+		calls.filter(entry => entry.questions.some(question => question.name === "needs_development")).length;
+
+	test("approved obligations are added to the system prompt of the next prompt", async () => {
+		const { hook, call } = await bridge();
+		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
+		await hook("session.context", { system: [], messages: [] });
+		const approved = await call("jev_requirements", { items: [{ text: "A coverage dashboard is shown.", source: "coverage dashboard" }] });
+		expect(approved.content).toContain("Requirements approved");
+		await hook("session.prompt", { prompt: { text: "Also add a legend to it" } });
+		const system: { text: string }[] = [];
+		await hook("session.context", { system, messages: [] });
+		const text = system.map(part => part.text).join("\n");
+		expect(text).toContain("Approved obligations for this task");
+		expect(text).toContain("- A coverage dashboard is shown.");
+	});
+
+	test("a later model request ends the turn and triages the judged request once, in the background", async () => {
+		const { hook, call, calls } = await bridge();
+		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
+		await hook("session.context", { system: [], messages: [] });
+		expect(triageQuestions(calls)).toBe(0);
+		await hook("session.context", { system: [], messages: [] });
+		await hook("session.context", { system: [], messages: [] });
+		await settle();
+		expect(triageQuestions(calls)).toBe(1);
+		const manual = await call("jev_triage", { request: "Implement a coverage dashboard" });
+		expect(manual.content).toContain("development task already registered");
+		expect(triageQuestions(calls)).toBe(1);
+	});
+
+	test("a turn without tool calls is triaged at idle before the completion review", async () => {
+		const { hook, call, calls } = await bridge();
+		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
+		await hook("session.context", { system: [], messages: [] });
+		await hook("session.experimental.idle", { background: [] });
+		expect(triageQuestions(calls)).toBe(1);
+		const manual = await call("jev_triage", { request: "Implement a coverage dashboard" });
+		expect(manual.content).toContain("development task already registered");
+	});
+
+	test("a subagent session gets no Jev tools, no Jev guidance and no automatic triage", async () => {
+		const { hook, calls } = await bridge({ ses_child: "ses_1" });
+		const sessionID = "ses_child";
+		await hook("session.prompt", { sessionID, prompt: { text: "Implement a coverage dashboard" } });
+		const tools: Record<string, unknown> = { jev_requirements: {}, jev_acceptance: {}, read: {}, shell: {} };
+		const system: { text: string }[] = [];
+		await hook("session.context", { sessionID, system, messages: [], tools });
+		expect(Object.keys(tools).sort()).toEqual(["read", "shell"]);
+		expect(system).toEqual([]);
+		await hook("session.context", { sessionID, system: [], messages: [], tools: {} });
+		await hook("session.experimental.idle", { sessionID, background: [] });
+		await settle();
+		expect(triageQuestions(calls)).toBe(0);
+	});
+
+	test("a main session keeps its Jev tools", async () => {
+		const { hook } = await bridge();
+		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
+		const tools: Record<string, unknown> = { jev_requirements: {}, read: {} };
+		await hook("session.context", { system: [], messages: [], tools });
+		expect(Object.keys(tools).sort()).toEqual(["jev_requirements", "read"]);
 	});
 });
