@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "useTabs": true,
+  "arrowParens": "avoid",
+  "printWidth": 100,
+  "sortPackageJson": false,
+  "ignorePatterns": ["**/*.md"],
+  "overrides": [
+    {
+      "files": ["**/*.json"],
+      "options": { "useTabs": false }
+    }
+  ]
+}

@@ -89,7 +89,6 @@ interface OpenItemRecord {
 	attempts: number;
 }
 
-
 /** The first recorded action whose target left the approved plan's topics (FR-25). */
 interface Deviation {
 	tool: string;
@@ -116,7 +115,6 @@ export interface RecoveryHold {
 	/** The exact returned result or details. */
 	result?: unknown;
 }
-
 
 /** The source provenance the controller resolves before an activity reads its evidence. */
 export interface TrustedContext {
@@ -149,7 +147,11 @@ export interface SessionDiagnostics {
 }
 
 const diagnosticCounts = (): DiagnosticCounts => ({
-	passed: 0, failed: 0, inconclusive: 0, unavailable: 0, not_checked: 0,
+	passed: 0,
+	failed: 0,
+	inconclusive: 0,
+	unavailable: 0,
+	not_checked: 0,
 });
 
 /** Shared classification for diagnostic accounting and user presentation. */
@@ -158,34 +160,56 @@ export function diagnosticKind(outcome: ToolOutcome): DiagnosticKind {
 	const named = details?.["kind"];
 	const confidence = details?.["confidence"];
 	const unsettled = details?.["unsettled"];
-	return (
-		details?.["skipped"] === true || details?.["prerequisite"] !== undefined ||
-		named === "invalid" || named === "stale" ? "not_checked" :
-		named === "unavailable" ? "unavailable" :
-		named === "unclear" || named === "unusable" || details?.["verdict"] === "unclear" ||
-		(Array.isArray(unsettled) && unsettled.length > 0) ||
-		(details?.["approved"] === false && typeof confidence === "number" && confidence < POLICY.minConfidenceToApprove) ? "inconclusive" :
-		!outcome.ok || details?.["approved"] === false || details?.["verdict"] === "revise" ||
-		details?.["blocked"] === true || (typeof details?.["blockers"] === "number" && details["blockers"] > 0) ? "failed" : "passed"
-	);
+	return details?.["skipped"] === true ||
+		details?.["prerequisite"] !== undefined ||
+		named === "invalid" ||
+		named === "stale"
+		? "not_checked"
+		: named === "unavailable"
+			? "unavailable"
+			: named === "unclear" ||
+				  named === "unusable" ||
+				  details?.["verdict"] === "unclear" ||
+				  (Array.isArray(unsettled) && unsettled.length > 0) ||
+				  (details?.["approved"] === false &&
+						typeof confidence === "number" &&
+						confidence < POLICY.minConfidenceToApprove)
+				? "inconclusive"
+				: !outcome.ok ||
+					  details?.["approved"] === false ||
+					  details?.["verdict"] === "revise" ||
+					  details?.["blocked"] === true ||
+					  (typeof details?.["blockers"] === "number" && details["blockers"] > 0)
+					? "failed"
+					: "passed";
 }
 
 /** A check result is evidence, never execution permission. */
-export function recordDiagnostic(state: JevState, outcome: ToolOutcome, work = false): DiagnosticKind {
+export function recordDiagnostic(
+	state: JevState,
+	outcome: ToolOutcome,
+	work = false,
+): DiagnosticKind {
 	const kind = diagnosticKind(outcome);
-	const diagnostics = state.diagnostics ??= { checks: diagnosticCounts(), work: diagnosticCounts() };
+	const diagnostics = (state.diagnostics ??= {
+		checks: diagnosticCounts(),
+		work: diagnosticCounts(),
+	});
 	diagnostics.checks[kind] += 1;
 	if (work) diagnostics.work[kind] += 1;
 	return kind;
 }
 
+const render = (counts: DiagnosticCounts): string => {
+	const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
+	return `${total} total; ${counts.passed} passed; ${counts.failed} failed; ${counts.inconclusive} inconclusive; ${counts.unavailable} unavailable; ${counts.not_checked} not checked`;
+};
+
 export function diagnosticSummary(state: JevState): string {
-	const render = (counts: DiagnosticCounts): string => {
-		const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
-		return `${total} total; ${counts.passed} passed; ${counts.failed} failed; ${counts.inconclusive} inconclusive; ${counts.unavailable} unavailable; ${counts.not_checked} not checked`;
-	};
 	const diagnostics = state.diagnostics ?? { checks: diagnosticCounts(), work: diagnosticCounts() };
-	const accepted = (["business", "architecture"] as const).filter(aspect => acceptanceAt(state, aspect)?.approved === true);
+	const accepted = (["business", "architecture"] as const).filter(
+		aspect => acceptanceAt(state, aspect)?.approved === true,
+	);
 	return `Jev diagnostics, not execution permission. Work: ${render(diagnostics.work)}. Checks: ${render(diagnostics.checks)}. Current-revision acceptance: ${accepted.join(", ") || "none"}. Passed action checks do not prove a successful implementation. Findings never block continued work or completion.`;
 }
 
@@ -289,7 +313,6 @@ export function freshState(): JevState {
 	};
 }
 
-
 const RECOVERY_KINDS: Record<string, true> = {
 	refusal: true,
 	invalid: true,
@@ -320,7 +343,9 @@ export function takePendingOwnerMessages(state: JevState): string[] {
 
 function classifyRecovery(outcome: ToolOutcome): RecoveryKind {
 	const named = asRecord(outcome.details)?.["kind"];
-	return typeof named === "string" && RECOVERY_KINDS[named] === true ? (named as RecoveryKind) : "refusal";
+	return typeof named === "string" && RECOVERY_KINDS[named] === true
+		? (named as RecoveryKind)
+		: "refusal";
 }
 
 /**
@@ -380,14 +405,22 @@ export function recordRecovery(
 	const id = `finding-${identity.slice(0, 12)}`;
 	// The exact returned text is the observable failure; the details stay alongside it so neither
 	// the validation/transport message nor the structured class is lost from the finding.
-	const result = { ...(details ?? {}), kind, text: outcome.text };
+	const result = { ...details, kind, text: outcome.text };
 	const finding: RecoveryHold = {
-		reason: summarizeRecovery(boundary, outcome), id, boundary, revision: state.revision, material, result,
+		reason: summarizeRecovery(boundary, outcome),
+		id,
+		boundary,
+		revision: state.revision,
+		material,
+		result,
 	};
-	const findings = state.findings ??= [];
+	const findings = (state.findings ??= []);
 	if (!findings.some(entry => entry.id === id)) findings.push(finding);
 	if (state.hold !== undefined) {
-		if (state.hold.boundary === undefined || boundaryKey(state.hold.boundary) === boundaryKey(boundary)) {
+		if (
+			state.hold.boundary === undefined ||
+			boundaryKey(state.hold.boundary) === boundaryKey(boundary)
+		) {
 			state.hold = {
 				...state.hold,
 				boundary: state.hold.boundary ?? boundary,
@@ -425,7 +458,8 @@ export function clearResolvedHold(state: JevState, findingId: string): boolean {
 	const submission = asRecord(asRecord(state.hold.result)?.["submission"]);
 	state.submissions = state.submissions.map(entry =>
 		entry.boundary === submission?.["boundary"] && entry.digest === submission?.["digest"]
-			? { ...entry, resolved: true } : entry,
+			? { ...entry, resolved: true }
+			: entry,
 	);
 	if (boundary === "completion" && state.completion?.approved === false) {
 		delete state.completion;
@@ -523,7 +557,8 @@ export function reaimTask(state: JevState, request: string, external = false): T
 export function clearFinishedTask(state: JevState): boolean {
 	if (state.task === undefined) return false;
 	if (state.hold !== undefined) return false;
-	if (state.completion?.approved !== true || state.completion.revision !== state.revision) return false;
+	if (state.completion?.approved !== true || state.completion.revision !== state.revision)
+		return false;
 	clearWork(state);
 	return true;
 }
@@ -554,7 +589,9 @@ export function screenRequest(state: JevState, request: string): RequestWeight {
 
 /** The acceptance verdict for one aspect at the current revision, if recorded. */
 export function acceptanceAt(state: JevState, aspect: Aspect): AcceptanceRecord | undefined {
-	return state.acceptance.find(record => record.aspect === aspect && record.revision === state.revision);
+	return state.acceptance.find(
+		record => record.aspect === aspect && record.revision === state.revision,
+	);
 }
 
 /** Record one acceptance verdict, replacing the earlier record for that aspect. */
@@ -569,7 +606,11 @@ export function recordAcceptance(state: JevState, record: AcceptanceRecord): voi
  * interval and invalidates no completion - the executor is required to verify and must not be
  * punished for it.
  */
-export function recordAction(state: JevState, action: ActionRecord, bumpsRevision: boolean = true): void {
+export function recordAction(
+	state: JevState,
+	action: ActionRecord,
+	bumpsRevision: boolean = true,
+): void {
 	state.actions = [...state.actions, action].slice(-POLICY.maxActionRecords);
 	if (!bumpsRevision) return;
 	state.revision += 1;
@@ -592,7 +633,10 @@ export function recordFailedAction(state: JevState, action: ActionRecord): void 
  * Count one blocked stop for an unchanged refusal. The count allows POLICY.maxStopBlocks continuing
  * blocks before the refusal is delivered as an OPEN item; a blocked stop never settles the session.
  */
-export function recordStopBlock(state: JevState, signature: string): { blocks: number; exhausted: boolean } {
+export function recordStopBlock(
+	state: JevState,
+	signature: string,
+): { blocks: number; exhausted: boolean } {
 	const blocks = state.stop?.signature === signature ? state.stop.blocks + 1 : 1;
 	state.stop = { signature, blocks };
 	return { blocks, exhausted: blocks > POLICY.maxStopBlocks };
@@ -607,7 +651,10 @@ export function recordStopBlock(state: JevState, signature: string): { blocks: n
 export function recordRefusal(state: JevState, record: SubmissionRecord): void {
 	state.submissions = [...state.submissions, record];
 	const refusals = state.submissions.filter(entry => entry.boundary === record.boundary);
-	if (refusals.length >= POLICY.maxRefusalsPerStage && !state.exhausted.includes(boundaryKey(record.boundary))) {
+	if (
+		refusals.length >= POLICY.maxRefusalsPerStage &&
+		!state.exhausted.includes(boundaryKey(record.boundary))
+	) {
 		exhaustBoundary(state, record.boundary);
 	}
 }
@@ -628,7 +675,8 @@ export function submissionLedger(
 	return {
 		repeat: judged.some(entry => entry.digest === digest && entry.resolved !== true),
 		attempts,
-		exhausted: state.exhausted.includes(boundaryKey(boundary)) || attempts >= POLICY.maxRefusalsPerStage,
+		exhausted:
+			state.exhausted.includes(boundaryKey(boundary)) || attempts >= POLICY.maxRefusalsPerStage,
 	};
 }
 
@@ -663,7 +711,11 @@ export function recordRefusedCall(state: JevState, boundary: string): number {
  * The gate's own refusals must never exhaust the activity they protect, and the count never
  * releases the boundary: only a supported correction or explicit owner continuation can.
  */
-export function permitAfterIgnoredCalls(state: JevState, boundary: string, attempts: number): OpenItemRecord {
+export function permitAfterIgnoredCalls(
+	state: JevState,
+	boundary: string,
+	attempts: number,
+): OpenItemRecord {
 	const openItem: OpenItemRecord = { boundary, attempts };
 	state.openItem = openItem;
 	return openItem;
@@ -672,11 +724,16 @@ export function permitAfterIgnoredCalls(state: JevState, boundary: string, attem
 /** Record one activity outcome for the session status. */
 export function recordActivityOutcome(state: JevState, tool: string, ok: boolean): void {
 	const current = state.stats[tool] ?? { ok: 0, fail: 0 };
-	state.stats[tool] = ok ? { ok: current.ok + 1, fail: current.fail } : { ok: current.ok, fail: current.fail + 1 };
+	state.stats[tool] = ok
+		? { ok: current.ok + 1, fail: current.fail }
+		: { ok: current.ok, fail: current.fail + 1 };
 }
 
 /** Record one judge attempt and its token usage; a failed attempt still counts as a call. */
-export function recordJudgeCall(state: JevState, usage?: { inputTokens: number; outputTokens: number }): void {
+export function recordJudgeCall(
+	state: JevState,
+	usage?: { inputTokens: number; outputTokens: number },
+): void {
 	state.usage.judgeCalls += 1;
 	if (usage === undefined) return;
 	state.usage.inputTokens += usage.inputTokens;
@@ -709,10 +766,20 @@ export interface AntiSlopStatus {
 /** The deliverable the current session may review, or undefined for an internal task. */
 export function antiSlopScope(state: JevState): AntiSlopScope | undefined {
 	if (state.task?.external === true) {
-		return { taskFingerprint: state.task.fingerprint, request: state.task.request, revision: state.revision, quiet: false };
+		return {
+			taskFingerprint: state.task.fingerprint,
+			request: state.task.request,
+			revision: state.revision,
+			quiet: false,
+		};
 	}
 	if (state.simple?.external === true) {
-		return { taskFingerprint: state.simple.fingerprint, request: state.simple.request, revision: state.revision, quiet: false };
+		return {
+			taskFingerprint: state.simple.fingerprint,
+			request: state.simple.request,
+			revision: state.revision,
+			quiet: false,
+		};
 	}
 	if (
 		state.task === undefined &&
@@ -732,9 +799,10 @@ export function recordAntiSlopReview(state: JevState, review: AntiSlopReviewReco
 		existing.request === review.request &&
 		existing.part.documentDigest === review.part.documentDigest &&
 		existing.part.index === review.part.index;
-	state.antiSlopReviews = [...state.antiSlopReviews.filter(existing => !samePart(existing)), review].slice(
-		-POLICY.maxAntiSlopReviews,
-	);
+	state.antiSlopReviews = [
+		...state.antiSlopReviews.filter(existing => !samePart(existing)),
+		review,
+	].slice(-POLICY.maxAntiSlopReviews);
 	delete state.antiSlopNotice;
 }
 
@@ -759,7 +827,8 @@ export function findAntiSlopFinding(
 export function antiSlopStatus(state: JevState, scope: AntiSlopScope): AntiSlopStatus {
 	const reviews = state.antiSlopReviews.filter(review => {
 		if (review.revision !== scope.revision) return false;
-		if (scope.taskFingerprint !== undefined) return review.taskFingerprint === scope.taskFingerprint;
+		if (scope.taskFingerprint !== undefined)
+			return review.taskFingerprint === scope.taskFingerprint;
 		return review.taskFingerprint === undefined && review.request === scope.request;
 	});
 	if (reviews.length === 0) {
@@ -769,14 +838,19 @@ export function antiSlopStatus(state: JevState, scope: AntiSlopScope): AntiSlopS
 	const total = latest?.part.total ?? 1;
 	const byIndex = new Map<number, AntiSlopReviewRecord>();
 	for (const review of reviews) {
-		if (review.part.total === total && review.part.documentDigest === latest?.part.documentDigest) byIndex.set(review.part.index, review);
+		if (review.part.total === total && review.part.documentDigest === latest?.part.documentDigest)
+			byIndex.set(review.part.index, review);
 	}
 	const missing: number[] = [];
 	for (let index = 1; index <= total; index += 1) {
 		if (!byIndex.has(index)) missing.push(index);
 	}
-	const ordered = [...byIndex.values()].sort((left, right) => left.part.index - right.part.index);
-	const blockers = ordered.flatMap(review => review.findings.filter(finding => finding.severity === "blocker"));
+	const ordered = [...byIndex.values()].toSorted(
+		(left, right) => left.part.index - right.part.index,
+	);
+	const blockers = ordered.flatMap(review =>
+		review.findings.filter(finding => finding.severity === "blocker"),
+	);
 	const inconsistent = ordered.some(
 		review =>
 			review.language !== latest?.language ||
@@ -784,8 +858,10 @@ export function antiSlopStatus(state: JevState, scope: AntiSlopScope): AntiSlopS
 			review.rulesDigest !== latest?.rulesDigest,
 	);
 	const digest = latest?.part.documentDigest;
-	const bound = digest === undefined ||
-		(ordered.every(review => review.artifact !== undefined) && sha256(ordered.map(review => review.artifact).join("")) === digest);
+	const bound =
+		digest === undefined ||
+		(ordered.every(review => review.artifact !== undefined) &&
+			sha256(ordered.map(review => review.artifact).join("")) === digest);
 	return {
 		reviews: ordered,
 		missing,

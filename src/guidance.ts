@@ -25,7 +25,7 @@ const TRIAGE_DESCRIPTION =
 	"Register a development task's exact owner request once before planning. Arguments: request (exact owner words), topics? (narrow expertise areas), evidence?. Skip for read, search, or summary tasks. Records whether the deliverable is external-facing. After automatic triage, a call reports the registered task.";
 
 const REAIM_DESCRIPTION =
-	"Use only when the owner replaces the task direction (not for clarifications/follow-ups). Arguments: interjection (exact owner words), evidence (must include {kind: \"user\", quote: interjection, sourceId?}). Approval resets prior approvals.";
+	'Use only when the owner replaces the task direction (not for clarifications/follow-ups). Arguments: interjection (exact owner words), evidence (must include {kind: "user", quote: interjection, sourceId?}). Approval resets prior approvals.';
 
 const SEARCH_DESCRIPTION =
 	"Select the relevant search candidate or none_relevant. Arguments: query, candidates (2+ {title?, url?, evidence, reason}). Below-floor selections are unusable.";
@@ -40,7 +40,7 @@ const PLAN_REVIEW_DESCRIPTION =
 	"Staged plan review: phase=outline (steps: [{id, summary, requirement}]), phase=detail (plan: local://NAME, written to .opencode/jev/local/NAME; topic, or topics[] for disjoint sections), then phase=finalize (plan). Requires evidence. Passing steps are retained; advisory only.";
 
 const ACCEPTANCE_DESCRIPTION =
-	"Use {\"aspect\":\"outcome\"} before reporting project work to check approved requirements/plan against observed code and execution (no claim or evidence needed). Optional business/architecture aspects require claim and code+execution evidence. Advisory only.";
+	'Use {"aspect":"outcome"} before reporting project work to check approved requirements/plan against observed code and execution (no claim or evidence needed). Optional business/architecture aspects require claim and code+execution evidence. Advisory only.';
 
 const REVIEW_DESCRIPTION =
 	"Developer review of a checkpoint, commit, or diff. Arguments: kind (checkpoint|commit|diff), target, claim, evidence (changed code + verification output). Advisory only; does not replace acceptance.";
@@ -113,7 +113,9 @@ export function createToolCatalog(z: SchemaBuilder): ToolCatalogEntry[] {
 			description: PLAN_REVIEW_DESCRIPTION,
 			parameters: z.object({
 				phase: z.enum(["outline", "detail", "finalize"]),
-				steps: z.array(z.object({ id: z.string(), summary: z.string(), requirement: z.string() })).optional(),
+				steps: z
+					.array(z.object({ id: z.string(), summary: z.string(), requirement: z.string() }))
+					.optional(),
 				plan: z.string().optional(),
 				topic: z
 					.object({
@@ -140,8 +142,10 @@ export function createToolCatalog(z: SchemaBuilder): ToolCatalogEntry[] {
 				steps: [
 					{
 						id: "s1",
-						summary: "Parse --dry-run in the export command and print the planned writes instead of writing.",
-						requirement: "The export command accepts --dry-run and reports what it would write without writing it.",
+						summary:
+							"Parse --dry-run in the export command and print the planned writes instead of writing.",
+						requirement:
+							"The export command accepts --dry-run and reports what it would write without writing it.",
 					},
 					{
 						id: "s2",
@@ -169,12 +173,18 @@ export function createToolCatalog(z: SchemaBuilder): ToolCatalogEntry[] {
 			example: {
 				mode: "choice",
 				question: "Does the export command report planned writes on stdout or stderr?",
-				context: "The existing reporter writes user-facing progress to stderr and machine output to stdout.",
+				context:
+					"The existing reporter writes user-facing progress to stderr and machine output to stdout.",
 				alternatives: [
-					{ label: "stdout", meaning: "dry-run writes go to stdout with the other machine-readable output" },
+					{
+						label: "stdout",
+						meaning: "dry-run writes go to stdout with the other machine-readable output",
+					},
 					{ label: "stderr", meaning: "dry-run writes join the progress messages on stderr" },
 				],
-				evidence: [{ kind: "code", quote: "process.stderr.write(progress)", source: "src/report.ts" }],
+				evidence: [
+					{ kind: "code", quote: "process.stderr.write(progress)", source: "src/report.ts" },
+				],
 			},
 		},
 		{
@@ -199,7 +209,13 @@ export function createToolCatalog(z: SchemaBuilder): ToolCatalogEntry[] {
 			example: {
 				claim: "The parser change adds --dry-run to the export command as planned.",
 				nextAction: "Update the command usage text next.",
-				evidence: [{ kind: "code", quote: "if (flags.dryRun) return reportPlannedWrites();", source: "src/export.ts" }],
+				evidence: [
+					{
+						kind: "code",
+						quote: "if (flags.dryRun) return reportPlannedWrites();",
+						source: "src/export.ts",
+					},
+				],
 			},
 		},
 		{
@@ -213,7 +229,8 @@ export function createToolCatalog(z: SchemaBuilder): ToolCatalogEntry[] {
 			}),
 			example: {
 				aspect: "business",
-				claim: "The owner can run the export command with --dry-run and see the planned writes without any file being written.",
+				claim:
+					"The owner can run the export command with --dry-run and see the planned writes without any file being written.",
 				evidence: [
 					{ kind: "execution", quote: "bun test: 4 dry-run cases pass", source: "bun test" },
 					{
@@ -237,9 +254,14 @@ export function createToolCatalog(z: SchemaBuilder): ToolCatalogEntry[] {
 			example: {
 				kind: "diff",
 				target: "src/export.ts",
-				claim: "The export command returns planned writes under --dry-run instead of writing files.",
+				claim:
+					"The export command returns planned writes under --dry-run instead of writing files.",
 				evidence: [
-					{ kind: "code", quote: "if (flags.dryRun) return reportPlannedWrites();", source: "src/export.ts" },
+					{
+						kind: "code",
+						quote: "if (flags.dryRun) return reportPlannedWrites();",
+						source: "src/export.ts",
+					},
 					{ kind: "execution", quote: "bun test: 4 pass", source: "bun test" },
 				],
 			},
@@ -250,7 +272,13 @@ export function createToolCatalog(z: SchemaBuilder): ToolCatalogEntry[] {
 			description: TEXT_REVIEW_DESCRIPTION,
 			parameters: z.object({
 				text: z.string(),
-				rules: z.array(z.object({ class: z.string(), rule: z.string(), scope: z.enum(["text", "fragment"]).optional() })),
+				rules: z.array(
+					z.object({
+						class: z.string(),
+						rule: z.string(),
+						scope: z.enum(["text", "fragment"]).optional(),
+					}),
+				),
 			}),
 			example: {
 				text: "The export command now supports --dry-run. Use it to preview planned writes.",
@@ -313,7 +341,13 @@ export function createToolCatalog(z: SchemaBuilder): ToolCatalogEntry[] {
 						}),
 					)
 					.optional(),
-				part: z.object({ index: z.number(), total: z.number(), document: z.array(z.string()).optional() }).optional(),
+				part: z
+					.object({
+						index: z.number(),
+						total: z.number(),
+						document: z.array(z.string()).optional(),
+					})
+					.optional(),
 			}),
 			example: {
 				artifact: "The export command supports --dry-run as of version 2.2.",
@@ -349,7 +383,9 @@ export function createToolCatalog(z: SchemaBuilder): ToolCatalogEntry[] {
 			}),
 			example: {
 				interjection: "Stop the export flag work and fix the login redirect instead.",
-				evidence: [{ kind: "user", quote: "Stop the export flag work and fix the login redirect instead." }],
+				evidence: [
+					{ kind: "user", quote: "Stop the export flag work and fix the login redirect instead." },
+				],
 			},
 		},
 		{
@@ -358,55 +394,94 @@ export function createToolCatalog(z: SchemaBuilder): ToolCatalogEntry[] {
 			description: FACT_CHECK_DESCRIPTION,
 			parameters: z.object({
 				artifact: z.string(),
-				claims: z.array(z.object({
-					quote: z.string().optional(),
-					statement: z.string(),
-					evidence: z.array(z.object({ source: z.string(), quote: z.string() })),
-				})),
+				claims: z.array(
+					z.object({
+						quote: z.string().optional(),
+						statement: z.string(),
+						evidence: z.array(z.object({ source: z.string(), quote: z.string() })),
+					}),
+				),
 			}),
 			example: {
 				artifact: "The survey included 72 respondents.",
-				claims: [{
-					quote: "The survey included 72 respondents.",
-					statement: "The survey included 72 respondents.",
-					evidence: [{ source: "survey/methods.md", quote: "Seventy-two participants submitted responses." }],
-				}],
+				claims: [
+					{
+						quote: "The survey included 72 respondents.",
+						statement: "The survey included 72 respondents.",
+						evidence: [
+							{
+								source: "survey/methods.md",
+								quote: "Seventy-two participants submitted responses.",
+							},
+						],
+					},
+				],
 			},
 		},
 		{
 			name: "jev_issue",
 			label: "Jev issue",
-			description: "Two-sided GitHub/GitLab issue workflow (prepare, verify, understand, develop, accept). Requires target {platform, host, destination}, title, body, and phase-specific readback/inventory/priorResult/fields/segments/steps. Advisory only; never publishes or modifies issues.",
+			description:
+				"Two-sided GitHub/GitLab issue workflow (prepare, verify, understand, develop, accept). Requires target {platform, host, destination}, title, body, and phase-specific readback/inventory/priorResult/fields/segments/steps. Advisory only; never publishes or modifies issues.",
 			parameters: z.object({
 				phase: z.enum(["prepare", "verify", "understand", "develop", "accept"]),
-				target: z.object({ platform: z.enum(["github", "gitlab"]), host: z.string(), destination: z.string() }),
+				target: z.object({
+					platform: z.enum(["github", "gitlab"]),
+					host: z.string(),
+					destination: z.string(),
+				}),
 				title: z.string(),
 				body: z.string(),
 				inventory: z.object({ source: z.string(), quote: z.string() }).optional(),
 				readback: z.object({ source: z.string(), quote: z.string().optional() }).optional(),
 				priorResult: z.string().optional(),
-				fields: z.array(z.object({
-					kind: z.enum(["observation", "expected", "reproduction", "hypothesis", "remedy"]),
-					quote: z.string(),
-					evidence: z.array(z.object({ source: z.string(), quote: z.string() })).optional(),
-				})).optional(),
-				segments: z.array(z.object({
-					kind: z.enum(["observation", "expected", "reproduction", "hypothesis", "remedy", "acceptance"]),
-					quote: z.string(),
-					disposition: z.enum(["accept", "narrow", "already_satisfied", "disagree", "unresolved"]),
-					basis: z.string(),
-					scope: z.string().optional(),
-					origin: z.object({ source: z.string(), quote: z.string() }).optional(),
-					evidence: z.array(z.object({ source: z.string(), quote: z.string() })).optional(),
-				})).optional(),
-				steps: z.array(z.object({
-					segment: z.string(),
-					change: z.string(),
-					command: z.string(),
-					expected: z.string(),
-					rejects: z.string(),
-					evidence: z.array(z.object({ source: z.string(), quote: z.string() })).optional(),
-				})).optional(),
+				fields: z
+					.array(
+						z.object({
+							kind: z.enum(["observation", "expected", "reproduction", "hypothesis", "remedy"]),
+							quote: z.string(),
+							evidence: z.array(z.object({ source: z.string(), quote: z.string() })).optional(),
+						}),
+					)
+					.optional(),
+				segments: z
+					.array(
+						z.object({
+							kind: z.enum([
+								"observation",
+								"expected",
+								"reproduction",
+								"hypothesis",
+								"remedy",
+								"acceptance",
+							]),
+							quote: z.string(),
+							disposition: z.enum([
+								"accept",
+								"narrow",
+								"already_satisfied",
+								"disagree",
+								"unresolved",
+							]),
+							basis: z.string(),
+							scope: z.string().optional(),
+							origin: z.object({ source: z.string(), quote: z.string() }).optional(),
+							evidence: z.array(z.object({ source: z.string(), quote: z.string() })).optional(),
+						}),
+					)
+					.optional(),
+				steps: z
+					.array(
+						z.object({
+							segment: z.string(),
+							change: z.string(),
+							command: z.string(),
+							expected: z.string(),
+							rejects: z.string(),
+							evidence: z.array(z.object({ source: z.string(), quote: z.string() })).optional(),
+						}),
+					)
+					.optional(),
 			}),
 			example: {
 				phase: "verify",
@@ -419,7 +494,8 @@ export function createToolCatalog(z: SchemaBuilder): ToolCatalogEntry[] {
 		{
 			name: "jev_todo",
 			label: "Jev TODO",
-			description: "Project backlog diagnostic (action: review|resume|cleanup) over a jev-todo-v1 JSON/Markdown file read via native read tool. Pass {action, source, threshold?, artifact?}; uses observed bytes without writing files. Advisory only.",
+			description:
+				"Project backlog diagnostic (action: review|resume|cleanup) over a jev-todo-v1 JSON/Markdown file read via native read tool. Pass {action, source, threshold?, artifact?}; uses observed bytes without writing files. Advisory only.",
 			parameters: z.object({
 				action: z.enum(["review", "resume", "cleanup"]),
 				source: z.string(),
@@ -459,7 +535,8 @@ export function createToolCatalog(z: SchemaBuilder): ToolCatalogEntry[] {
 						title: "POSIX utility conventions",
 						url: "https://pubs.opengroup.org/onlinepubs/9699919799/basedefs/V1_chap12.html",
 						evidence: "Diagnostic output is written to standard error.",
-						reason: "Answers the convention question for machine-readable versus diagnostic output.",
+						reason:
+							"Answers the convention question for machine-readable versus diagnostic output.",
 					},
 				],
 			},

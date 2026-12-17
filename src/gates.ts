@@ -245,7 +245,6 @@ function pathOf(record: Record<string, unknown> | undefined): string | undefined
 	return typeof legacy === "string" && legacy.length > 0 ? legacy : undefined;
 }
 
-
 /**
  * A literal shell word. Quoted text is inert, `expanded` records a value taken from a tracked
  * binding, and `dynamic` marks an expansion or syntax this parser will not follow.
@@ -368,12 +367,18 @@ interface ShellExpansion {
 	next: number;
 }
 
-function bindingExpansion(name: string, bindings: ShellBindings, quoted: boolean, next: number): ShellExpansion {
+function bindingExpansion(
+	name: string,
+	bindings: ShellBindings,
+	quoted: boolean,
+	next: number,
+): ShellExpansion {
 	const value = bindings.get(name);
 	if (value === undefined || value === null) return { text: "", dynamic: true, next };
 	// Unquoted expansion word-splits and globs, so an option or argument can change shape.
 	if (quoted) return { text: value, dynamic: false, next };
-	const unsafe = /\s/.test(value) || value.includes("*") || value.includes("?") || value.includes("[");
+	const unsafe =
+		/\s/.test(value) || value.includes("*") || value.includes("?") || value.includes("[");
 	return { text: value, dynamic: unsafe, next };
 }
 
@@ -381,9 +386,15 @@ function bindingExpansion(name: string, bindings: ShellBindings, quoted: boolean
  * Resolve one `$` form. Only a plain `$NAME` or `${NAME}` naming a literal binding is followed;
  * command substitution, arithmetic, special parameters and every braced modifier stay dynamic.
  */
-function expandShellVariable(command: string, start: number, bindings: ShellBindings, quoted: boolean): ShellExpansion {
+function expandShellVariable(
+	command: string,
+	start: number,
+	bindings: ShellBindings,
+	quoted: boolean,
+): ShellExpansion {
 	const following = command[start + 1];
-	if (following === "(") return { text: "", dynamic: true, next: skipBalancedParen(command, start + 1) };
+	if (following === "(")
+		return { text: "", dynamic: true, next: skipBalancedParen(command, start + 1) };
 	if (following === "{") {
 		const close = command.indexOf("}", start + 2);
 		if (close < 0) return { text: "", dynamic: true, next: command.length };
@@ -395,7 +406,8 @@ function expandShellVariable(command: string, start: number, bindings: ShellBind
 		// ANSI-C `$'...'` and locale `$"..."` quoting are expansions this parser does not follow.
 		if (following === "'" || following === '"') return { text: "", dynamic: true, next: start + 1 };
 		const name = /^[A-Za-z_][A-Za-z0-9_]*/.exec(command.slice(start + 1))?.[0];
-		if (name !== undefined) return bindingExpansion(name, bindings, quoted, start + 1 + name.length);
+		if (name !== undefined)
+			return bindingExpansion(name, bindings, quoted, start + 1 + name.length);
 		if (following === "[") return { text: "", dynamic: true, next: start + 2 };
 		if (/^[0-9?@*#$!_-]/.test(following)) {
 			let end = start + 1;
@@ -409,10 +421,13 @@ function expandShellVariable(command: string, start: number, bindings: ShellBind
 
 function gitCommandEffects(args: readonly ShellWord[]): number {
 	const subcommand = args[0];
-	if (subcommand === undefined || subcommand.dynamic || subcommand.expanded) return SHELL_TREE_CHANGE;
+	if (subcommand === undefined || subcommand.dynamic || subcommand.expanded)
+		return SHELL_TREE_CHANGE;
 	const effects = GIT_SUBCOMMAND_EFFECTS[subcommand.text] ?? SHELL_TREE_CHANGE;
 	if (effects === SHELL_TREE_CHANGE) return effects;
-	return args.some(argument => isProgramWriteOption("git", argument)) ? effects | SHELL_TREE_CHANGE : effects;
+	return args.some(argument => isProgramWriteOption("git", argument))
+		? effects | SHELL_TREE_CHANGE
+		: effects;
 }
 
 /**
@@ -444,22 +459,34 @@ function commandSegmentEffects(
 			(join === "start" || join === "sequence" || join === "background") &&
 			nextJoin !== "pipe" &&
 			nextJoin !== "background";
-		for (const assignment of assignments) bindings.set(assignment.name, persists ? assignment.value : null);
+		for (const assignment of assignments)
+			bindings.set(assignment.name, persists ? assignment.value : null);
 		// A dynamic assignment value may be command substitution, so it can execute even alone.
-		return assignments.some(assignment => assignment.value === null) ? prefix | SHELL_TREE_CHANGE : prefix;
+		return assignments.some(assignment => assignment.value === null)
+			? prefix | SHELL_TREE_CHANGE
+			: prefix;
 	}
 	const program = words[index];
 	if (program === undefined) return prefix;
 	const args = words.slice(index + 1);
 	if (assignments.some(assignment => assignment.value === null)) prefix |= SHELL_TREE_CHANGE;
 	// A quoted, expanded or absolute program name is not a statically known reporting binary.
-	if (program.dynamic || program.expanded || program.quoted || program.text.length === 0 || program.text.includes("/")) {
+	if (
+		program.dynamic ||
+		program.expanded ||
+		program.quoted ||
+		program.text.length === 0 ||
+		program.text.includes("/")
+	) {
 		return prefix | SHELL_TREE_CHANGE;
 	}
 	if (args.some(argument => argument.dynamic)) return prefix | SHELL_TREE_CHANGE;
 	if (program.text === "git") return prefix | gitCommandEffects(args);
 	if (NON_MUTATING_PROGRAMS[program.text] !== true) return prefix | SHELL_TREE_CHANGE;
-	return prefix | (args.some(argument => isProgramWriteOption(program.text, argument)) ? SHELL_TREE_CHANGE : 0);
+	return (
+		prefix |
+		(args.some(argument => isProgramWriteOption(program.text, argument)) ? SHELL_TREE_CHANGE : 0)
+	);
 }
 
 /**
@@ -473,7 +500,13 @@ function commandEffects(command: string): number {
 	const bindings: ShellBindings = new Map();
 	let effects = 0;
 	let words: ShellWord[] = [];
-	let word: ShellWordBuffer = { text: "", quoted: false, expanded: false, dynamic: false, content: false };
+	let word: ShellWordBuffer = {
+		text: "",
+		quoted: false,
+		expanded: false,
+		dynamic: false,
+		content: false,
+	};
 	let quote: "'" | '"' | null = null;
 	let unsafe = false;
 	let join: SegmentJoin = "start";
@@ -481,7 +514,12 @@ function commandEffects(command: string): number {
 
 	const flushWord = (): void => {
 		if (word.content || word.text.length > 0) {
-			words.push({ text: word.text, quoted: word.quoted, expanded: word.expanded, dynamic: word.dynamic });
+			words.push({
+				text: word.text,
+				quoted: word.quoted,
+				expanded: word.expanded,
+				dynamic: word.dynamic,
+			});
 		}
 		word = { text: "", quoted: false, expanded: false, dynamic: false, content: false };
 	};
@@ -585,11 +623,16 @@ function commandEffects(command: string): number {
 		if (character === "<" || character === ">") {
 			// Safe null/fd-dup redirects (2>/dev/null, >/dev/null, 2>&1) cannot mutate the working tree.
 			if (character === ">") {
-				const fdPrefix = word.content && !word.quoted && !word.expanded && (word.text === "1" || word.text === "2");
+				const fdPrefix =
+					word.content &&
+					!word.quoted &&
+					!word.expanded &&
+					(word.text === "1" || word.text === "2");
 				const rest = command.slice(index);
 				const safeMatch = /^(?:>&[12]|>\s*\/dev\/null)(?=$|[\s;|&])/.exec(rest);
 				if (safeMatch !== null && (!word.content || fdPrefix)) {
-					if (fdPrefix) word = { text: "", content: false, quoted: false, expanded: false, dynamic: false };
+					if (fdPrefix)
+						word = { text: "", content: false, quoted: false, expanded: false, dynamic: false };
 					else flushWord();
 					index += safeMatch[0].length;
 					continue;
@@ -728,7 +771,8 @@ export function isConsequentialMutation(toolName: string, input: unknown): boole
 	if (path !== undefined) targets.push(path);
 	const paths = record?.["paths"];
 	if (Array.isArray(paths)) {
-		for (const entry of paths) if (typeof entry === "string" && entry.length > 0) targets.push(entry);
+		for (const entry of paths)
+			if (typeof entry === "string" && entry.length > 0) targets.push(entry);
 	}
 	if (targets.length === 0) return true; // an unreadable target is treated as a change
 	if (toolName === "write") {
@@ -749,10 +793,15 @@ export function isConsequentialMutation(toolName: string, input: unknown): boole
  * judged before execution - so they never count as deviations. Callers use this to disclose a
  * deviation; it blocks nothing by itself.
  */
-export function targetOutsidePlan(toolName: string, target: string, topics: readonly PlanTopic[]): boolean {
+export function targetOutsidePlan(
+	toolName: string,
+	target: string,
+	topics: readonly PlanTopic[],
+): boolean {
 	if (toolName === "bash" || toolName === "eval" || toolName === "task") return false;
 	const paths = topics.flatMap(topic => topic.paths);
 	if (paths.length === 0) return false;
-	return !paths.some(entry => target === entry || target.startsWith(`${entry}/`) || entry.startsWith(`${target}/`));
+	return !paths.some(
+		entry => target === entry || target.startsWith(`${entry}/`) || entry.startsWith(`${target}/`),
+	);
 }
-

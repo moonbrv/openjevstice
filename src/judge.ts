@@ -11,7 +11,18 @@
  * choice label or a confidence outside [0, 1] produce `{ ok: false }`. Callers must treat
  * that as "no answer", never as approval.
  */
-import { APIConnectionError, APIError, APITimeoutError, choice, noul, score, TypeSafeClient, type ChoiceCriteria, type EntryType, type Questions } from "@typesafe-ai/sdk";
+import {
+	APIConnectionError,
+	APIError,
+	APITimeoutError,
+	choice,
+	noul,
+	score,
+	TypeSafeClient,
+	type ChoiceCriteria,
+	type EntryType,
+	type Questions,
+} from "@typesafe-ai/sdk";
 import { POLICY, asRecord, type Evidence } from "./types.js";
 
 /** The three question shapes the executor may choose from. */
@@ -55,7 +66,11 @@ export interface JudgeAnswer {
  * towards the availability bound (FR-21).
  */
 export type JudgeOutcome =
-	| { ok: true; answers: readonly JudgeAnswer[]; usage?: { inputTokens: number; outputTokens: number } }
+	| {
+			ok: true;
+			answers: readonly JudgeAnswer[];
+			usage?: { inputTokens: number; outputTokens: number };
+	  }
 	| { ok: false; problem: string; kind: JudgeFailureKind };
 
 /** Why a judge answer could not be used (FR-20, FR-21). */
@@ -77,25 +92,33 @@ export function questionProblem(questions: readonly JudgeQuestion[]): string | u
 		if (question.name.length === 0) return `question ${index + 1} has no name`;
 		if (names.has(question.name)) return `two questions share the name '${question.name}'`;
 		names.add(question.name);
-		if (question.instructions.trim().length === 0) return `question '${question.name}' has no instructions`;
+		if (question.instructions.trim().length === 0)
+			return `question '${question.name}' has no instructions`;
 		if (question.mode === "choice") {
 			const options = Object.entries(question.options ?? {});
-			if (options.length < 2) return `question '${question.name}' needs at least 2 alternatives, got ${options.length}`;
-			if (options.length > 255) return `question '${question.name}' allows at most 255 alternatives, got ${options.length}`;
+			if (options.length < 2)
+				return `question '${question.name}' needs at least 2 alternatives, got ${options.length}`;
+			if (options.length > 255)
+				return `question '${question.name}' allows at most 255 alternatives, got ${options.length}`;
 			for (const [label, meaning] of options) {
-				if (label.trim().length === 0) return `question '${question.name}' has an empty alternative label`;
-				if (meaning.trim().length === 0) return `question '${question.name}' alternative '${label}' has no meaning`;
+				if (label.trim().length === 0)
+					return `question '${question.name}' has an empty alternative label`;
+				if (meaning.trim().length === 0)
+					return `question '${question.name}' alternative '${label}' has no meaning`;
 			}
 		}
 		if (question.mode === "score") {
 			const criteria = question.criteria ?? [];
-			if (criteria.length < 2) return `question '${question.name}' needs at least 2 rubric steps, got ${criteria.length}`;
+			if (criteria.length < 2)
+				return `question '${question.name}' needs at least 2 rubric steps, got ${criteria.length}`;
 			const empty = criteria.findIndex(step => step.trim().length === 0);
 			if (empty !== -1) return `question '${question.name}' rubric step ${empty + 1} is empty`;
 		}
 		if (question.mode === "noul") {
-			if ((question.trueMeaning ?? "").trim().length === 0) return `question '${question.name}' does not say what yes means`;
-			if ((question.falseMeaning ?? "").trim().length === 0) return `question '${question.name}' does not say what no means`;
+			if ((question.trueMeaning ?? "").trim().length === 0)
+				return `question '${question.name}' does not say what yes means`;
+			if ((question.falseMeaning ?? "").trim().length === 0)
+				return `question '${question.name}' does not say what no means`;
 		}
 	}
 	return undefined;
@@ -107,7 +130,8 @@ export function buildQuestions(questions: readonly JudgeQuestion[]): Questions {
 	for (const question of questions) {
 		if (question.mode === "choice") {
 			const criteria: Record<string, string> = {};
-			for (const [label, meaning] of Object.entries(question.options ?? {})) criteria[label] = meaning;
+			for (const [label, meaning] of Object.entries(question.options ?? {}))
+				criteria[label] = meaning;
 			built[question.name] = choice(question.instructions, criteria as ChoiceCriteria);
 			continue;
 		}
@@ -126,17 +150,16 @@ export function buildQuestions(questions: readonly JudgeQuestion[]): Questions {
 }
 
 function probability(value: unknown): number | undefined {
-	return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1 ? value : undefined;
+	return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1
+		? value
+		: undefined;
 }
 
 /**
  * Turn one SDK result into typed answers. Any deviation from the submitted question set is a
  * failed outcome: an answer that cannot be read is never an approval.
  */
-export function normalizeAnswers(
-	questions: readonly JudgeQuestion[],
-	raw: unknown,
-): JudgeOutcome {
+export function normalizeAnswers(questions: readonly JudgeQuestion[], raw: unknown): JudgeOutcome {
 	const envelope = asRecord(raw);
 	const answers = asRecord(envelope?.["answers"]);
 	const usageRecord = asRecord(envelope?.["usage"]);
@@ -151,38 +174,86 @@ export function normalizeAnswers(
 		outputTokens >= 0
 			? { inputTokens, outputTokens }
 			: undefined;
-	if (answers === undefined) return { ok: false, kind: "unusable", problem: "the judge response carries no answers" };
+	if (answers === undefined)
+		return { ok: false, kind: "unusable", problem: "the judge response carries no answers" };
 	if (Object.keys(answers).some(name => !questions.some(question => question.name === name))) {
-		return { ok: false, kind: "unusable", problem: "the judge answered questions that were not asked" };
+		return {
+			ok: false,
+			kind: "unusable",
+			problem: "the judge answered questions that were not asked",
+		};
 	}
 
 	const normalized: JudgeAnswer[] = [];
 	for (const question of questions) {
 		const answer = asRecord(answers[question.name]);
-		if (answer === undefined) return { ok: false, kind: "unusable", problem: `the judge response has no answer for '${question.name}'` };
+		if (answer === undefined)
+			return {
+				ok: false,
+				kind: "unusable",
+				problem: `the judge response has no answer for '${question.name}'`,
+			};
 		if (question.mode === "noul") {
-			if (answer["type"] !== "noul") return { ok: false, kind: "unusable", problem: `answer '${question.name}' is not a yes/no answer` };
+			if (answer["type"] !== "noul")
+				return {
+					ok: false,
+					kind: "unusable",
+					problem: `answer '${question.name}' is not a yes/no answer`,
+				};
 			const yes = probability(answer["noul"]);
-			if (yes === undefined) return { ok: false, kind: "unusable", problem: `answer '${question.name}' has no yes probability between 0 and 1` };
-			normalized.push({ name: question.name, mode: "noul", probability: yes, confidence: Math.max(yes, 1 - yes) });
+			if (yes === undefined)
+				return {
+					ok: false,
+					kind: "unusable",
+					problem: `answer '${question.name}' has no yes probability between 0 and 1`,
+				};
+			normalized.push({
+				name: question.name,
+				mode: "noul",
+				probability: yes,
+				confidence: Math.max(yes, 1 - yes),
+			});
 			continue;
 		}
 		const confidence = probability(answer["confidence"]);
 		if (confidence === undefined) {
-			return { ok: false, kind: "unusable", problem: `answer '${question.name}' has no confidence between 0 and 1` };
+			return {
+				ok: false,
+				kind: "unusable",
+				problem: `answer '${question.name}' has no confidence between 0 and 1`,
+			};
 		}
 		if (question.mode === "choice") {
-			if (answer["type"] !== "choice") return { ok: false, kind: "unusable", problem: `answer '${question.name}' is not a choice answer` };
+			if (answer["type"] !== "choice")
+				return {
+					ok: false,
+					kind: "unusable",
+					problem: `answer '${question.name}' is not a choice answer`,
+				};
 			const label = answer["choice"];
-			if (typeof label !== "string") return { ok: false, kind: "unusable", problem: `answer '${question.name}' has no choice label` };
+			if (typeof label !== "string")
+				return {
+					ok: false,
+					kind: "unusable",
+					problem: `answer '${question.name}' has no choice label`,
+				};
 			if (!Object.hasOwn(question.options ?? {}, label)) {
-				return { ok: false, kind: "unusable", problem: `answer '${question.name}' selected a choice that was not offered` };
+				return {
+					ok: false,
+					kind: "unusable",
+					problem: `answer '${question.name}' selected a choice that was not offered`,
+				};
 			}
 			normalized.push({ name: question.name, mode: "choice", label, confidence });
 			continue;
 		}
 		const value = answer["score"];
-		if (answer["type"] !== "score") return { ok: false, kind: "unusable", problem: `answer '${question.name}' is not a score answer` };
+		if (answer["type"] !== "score")
+			return {
+				ok: false,
+				kind: "unusable",
+				problem: `answer '${question.name}' is not a score answer`,
+			};
 		const highest = (question.criteria?.length ?? 0) - 1;
 		if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > highest) {
 			return {
@@ -244,7 +315,11 @@ export function createTypeSafeJudge(deps: {
 	return async (state, questions) => {
 		const malformed = questionProblem(questions);
 		if (malformed !== undefined) {
-			return { ok: false, kind: "unusable", problem: `the judge request was refused before any call: ${malformed}` };
+			return {
+				ok: false,
+				kind: "unusable",
+				problem: `the judge request was refused before any call: ${malformed}`,
+			};
 		}
 		let key: string | undefined;
 		try {
@@ -264,12 +339,24 @@ export function createTypeSafeJudge(deps: {
 				client = makeClient(key, model);
 				clientKey = key;
 			}
-			const raw = await client.systemOne({ state: state as EntryType, questions: buildQuestions(questions), model });
+			const raw = await client.systemOne({
+				state: state as EntryType,
+				questions: buildQuestions(questions),
+				model,
+			});
 			return normalizeAnswers(questions, raw);
 		} catch (error) {
-			if (error instanceof APIError && (error.status === 400 || error.status === 422) &&
-				asRecord(asRecord(error.body)?.["detail"])?.["error_type"] === "max_tokens_exceeded") {
-				return { ok: false, kind: "unusable", problem: "the judge service rejected the request because it exceeded the model context limit" };
+			if (
+				error instanceof APIError &&
+				(error.status === 400 || error.status === 422) &&
+				asRecord(asRecord(error.body)?.["detail"])?.["error_type"] === "max_tokens_exceeded"
+			) {
+				return {
+					ok: false,
+					kind: "unusable",
+					problem:
+						"the judge service rejected the request because it exceeded the model context limit",
+				};
 			}
 			return { ok: false, kind: "unavailable", problem: judgeFailureProblem(error) };
 		}
@@ -322,7 +409,11 @@ export function renderEvidence(evidence: readonly Evidence[]): string[] {
 	for (const item of evidence) {
 		const quote = item.quote.trim();
 		if (quote.length === 0) continue;
-		rendered.push(item.source === undefined || item.source.length === 0 ? `[${item.kind}] ${quote}` : `[${item.kind} ${item.source}] ${quote}`);
+		rendered.push(
+			item.source === undefined || item.source.length === 0
+				? `[${item.kind}] ${quote}`
+				: `[${item.kind} ${item.source}] ${quote}`,
+		);
 	}
 	return rendered;
 }

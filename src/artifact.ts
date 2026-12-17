@@ -19,7 +19,8 @@ interface ArtifactHost {
 
 /** The on-disk path of one `local://<name>` artifact, or null when the name is not a flat file. */
 function localArtifactPath(host: ArtifactHost, name: string): string | null {
-	if (name.length === 0 || name.includes("/") || name.includes("\\") || name.includes("..")) return null;
+	if (name.length === 0 || name.includes("/") || name.includes("\\") || name.includes(".."))
+		return null;
 	const dir = host.getArtifactsDir?.();
 	if (dir !== undefined && dir !== null && dir.length > 0) return join(resolve(dir, "local"), name);
 	const sessionId = host.getSessionId?.() ?? "session";
@@ -29,13 +30,19 @@ function localArtifactPath(host: ArtifactHost, name: string): string | null {
 }
 
 /** Read exact UTF-8 bytes as text; reject invalid encoding instead of normalizing the plan. */
-export async function readLocalArtifact(host: ArtifactHost, name: string, maxBytes?: number): Promise<string | null> {
+export async function readLocalArtifact(
+	host: ArtifactHost,
+	name: string,
+	maxBytes?: number,
+): Promise<string | null> {
 	const path = localArtifactPath(host, name);
 	if (path === null) return null;
 	try {
 		if (maxBytes !== undefined && (await stat(path)).size > maxBytes) return null;
 		const bytes = await readFile(path);
-		return maxBytes !== undefined && bytes.byteLength > maxBytes ? null : artifactDecoder.decode(bytes);
+		return maxBytes !== undefined && bytes.byteLength > maxBytes
+			? null
+			: artifactDecoder.decode(bytes);
 	} catch {
 		return null;
 	}
@@ -52,13 +59,19 @@ export interface PlanSection {
 
 /** Read section boundaries from the artifact, never from the caller's quote. Fenced examples are data. */
 export function planSections(artifact: string): PlanSection[] {
-	const headings: { title: string; heading: string; start: number; body: number; level: number }[] = [];
+	const headings: { title: string; heading: string; start: number; body: number; level: number }[] =
+		[];
 	const fence = { marker: "", size: 0 };
 	for (const line of artifact.matchAll(/[^\n]*(?:\n|$)/g)) {
 		const value = line[0].replace(/\r?\n$/, "");
 		const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(value);
 		if (fence.marker !== "") {
-			if (marker?.[1]?.[0] === fence.marker && marker[1].length >= fence.size && marker[2]?.trim() === "") fence.marker = "";
+			if (
+				marker?.[1]?.[0] === fence.marker &&
+				marker[1].length >= fence.size &&
+				marker[2]?.trim() === ""
+			)
+				fence.marker = "";
 			continue;
 		}
 		if (marker?.[1] !== undefined) {
@@ -77,8 +90,18 @@ export function planSections(artifact: string): PlanSection[] {
 		});
 	}
 	return headings.flatMap((heading, index) => {
-		const end = headings.find((next, nextIndex) => nextIndex > index && next.level <= heading.level)?.start ?? artifact.length;
+		const end =
+			headings.find((next, nextIndex) => nextIndex > index && next.level <= heading.level)?.start ??
+			artifact.length;
 		if (artifact.slice(heading.body, end).trim().length === 0) return [];
-		return [{ title: heading.title, heading: heading.heading, section: artifact.slice(heading.start, end).trimEnd(), start: heading.start, end }];
+		return [
+			{
+				title: heading.title,
+				heading: heading.heading,
+				section: artifact.slice(heading.start, end).trimEnd(),
+				start: heading.start,
+				end,
+			},
+		];
 	});
 }

@@ -69,7 +69,10 @@ function w(value: unknown): CourseWorld {
 	const world = value as Partial<CourseWorld>;
 	world.state ??= freshState();
 	world.calls ??= [];
-	world.deps ??= { judge: failingJudge("no judge configured for this step"), config: boundaryConfig() };
+	world.deps ??= {
+		judge: failingJudge("no judge configured for this step"),
+		config: boundaryConfig(),
+	};
 	return world as CourseWorld;
 }
 
@@ -87,12 +90,19 @@ function plannedState(): JevState {
 	const state = freshState();
 	const task = registerTask(state, REQUEST);
 	state.requirementsApproval = { taskFingerprint: task.fingerprint, items: ["Report coverage"] };
-	state.plan = { taskFingerprint: task.fingerprint, planUrl: "local://coverage-plan.md", planDigest: "digest" };
+	state.plan = {
+		taskFingerprint: task.fingerprint,
+		planUrl: "local://coverage-plan.md",
+		planDigest: "digest",
+	};
 	state.planTopics = [topic("collect", "Report coverage")];
 	return state;
 }
 
-function submit(world: CourseWorld, claim = "Implement the report counter under the approved plan"): Promise<ToolOutcome> {
+function submit(
+	world: CourseWorld,
+	claim = "Implement the report counter under the approved plan",
+): Promise<ToolOutcome> {
 	return courseCheck(world.deps, world.state, { claim });
 }
 
@@ -316,13 +326,20 @@ given("the plan has several topics", value => {
 });
 
 given("one recent action serves one approved requirement", value => {
-	recordAction(w(value).state, { tool: "write", target: "src/report.ts", excerpt: "wrote the report counter" });
+	recordAction(w(value).state, {
+		tool: "write",
+		target: "src/report.ts",
+		excerpt: "wrote the report counter",
+	});
 });
 
 when("the automatic course diagnostic evaluates that action", async value => {
 	const world = configure(value, { action: { label: "on_course", confidence: 0.9 } });
 	const action = { tool: "write", target: "src/report.ts", change: "wrote the report counter" };
-	world.outcome = await actionCheck(world.deps, world.state, action, { path: "src/report.ts", content: "export const count = 1;" });
+	world.outcome = await actionCheck(world.deps, world.state, action, {
+		path: "src/report.ts",
+		content: "export const count = 1;",
+	});
 	recordDiagnostic(world.state, world.outcome, true);
 });
 
@@ -355,7 +372,9 @@ given("a consequential action fails or starts a background effect", value => {
 	const fake = answeringJudge({});
 	world.pi = fakePi();
 	world.ctx = fakeCtx();
-	createJevController({ judge: fake.judge, config: boundaryConfig(), zod: fakeZod() }).register(world.pi.api);
+	createJevController({ judge: fake.judge, config: boundaryConfig(), zod: fakeZod() }).register(
+		world.pi.api,
+	);
 });
 
 when("the result is observed", async value => {
@@ -365,7 +384,12 @@ when("the result is observed", async value => {
 	if (pi === undefined) return;
 	await pi.emit(
 		"tool_result",
-		toolResultEvent("write", { path: "src/report.ts", content: "export const count = 1;" }, "Write failed: permission denied", true),
+		toolResultEvent(
+			"write",
+			{ path: "src/report.ts", content: "export const count = 1;" },
+			"Write failed: permission denied",
+			true,
+		),
 		world.ctx,
 	);
 	const afterFailure = toolDetails(await pi.callTool("jev_context", { action: "list" }, world.ctx));
@@ -483,13 +507,20 @@ given("a configuration file contains courseCheck.mode or courseCheck.interval", 
 	const world = w(value);
 	const dir = await mkdtemp(join(tmpdir(), "jev-config-"));
 	await mkdir(join(dir, ".opencode"), { recursive: true });
-	await writeFile(join(dir, ".opencode", "jev.config.json"), JSON.stringify({ courseCheck: { mode: "interval", interval: 5 } }), "utf8");
+	await writeFile(
+		join(dir, ".opencode", "jev.config.json"),
+		JSON.stringify({ courseCheck: { mode: "interval", interval: 5 } }),
+		"utf8",
+	);
 	world.configDir = dir;
 });
 
 when("the configuration is loaded", value => {
 	const world = w(value);
-	world.config = loadJevConfig({ cwd: world.configDir ?? tmpdir(), home: join(world.configDir ?? tmpdir(), "home") });
+	world.config = loadJevConfig({
+		cwd: world.configDir ?? tmpdir(),
+		home: join(world.configDir ?? tmpdir(), "home"),
+	});
 });
 
 then("the settings schedule neither periodic nor completion-only checks", value => {
@@ -508,7 +539,11 @@ then("the obsolete keys change no execution or completion behavior", value => {
 	expect(world.config).toEqual(DEFAULT_CONFIG);
 	const pi = fakePi();
 	const ctx = fakeCtx();
-	createJevController({ judge: failingJudge("not needed"), config: world.config ?? DEFAULT_CONFIG, zod: fakeZod() }).register(pi.api);
+	createJevController({
+		judge: failingJudge("not needed"),
+		config: world.config ?? DEFAULT_CONFIG,
+		zod: fakeZod(),
+	}).register(pi.api);
 	expect(pi.tools.has("jev_course_check")).toBe(true);
 	return pi.emit("session_stop", stopEvent(), ctx).then(results => {
 		expect(stopDecision(results)).toBeUndefined();

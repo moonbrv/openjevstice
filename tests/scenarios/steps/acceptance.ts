@@ -11,7 +11,13 @@ import {
 	type JevState,
 } from "../../../src/state.js";
 import type { JudgeQuestion } from "../../../src/judge.js";
-import { asRecord, type Aspect, type Evidence, type PlanTopic, type ToolOutcome } from "../../../src/types.js";
+import {
+	asRecord,
+	type Aspect,
+	type Evidence,
+	type PlanTopic,
+	type ToolOutcome,
+} from "../../../src/types.js";
 import {
 	answeringJudge,
 	boundaryConfig,
@@ -78,7 +84,11 @@ function registeredState(): JevState {
 	const state = freshState();
 	const task = registerTask(state, REQUEST);
 	state.requirementsApproval = { taskFingerprint: task.fingerprint, items: ["Report coverage"] };
-	state.plan = { taskFingerprint: task.fingerprint, planUrl: "local://coverage-plan.md", planDigest: "digest" };
+	state.plan = {
+		taskFingerprint: task.fingerprint,
+		planUrl: "local://coverage-plan.md",
+		planDigest: "digest",
+	};
 	state.planTopics = [topic("collect", "Report coverage")];
 	return state;
 }
@@ -104,7 +114,10 @@ function table(overrides: Record<string, FakeAnswerSource> = {}): Record<string,
 	};
 }
 
-function configure(value: unknown, overrides: Record<string, FakeAnswerSource> = {}): AcceptanceWorld {
+function configure(
+	value: unknown,
+	overrides: Record<string, FakeAnswerSource> = {},
+): AcceptanceWorld {
 	const world = w(value);
 	const fake = answeringJudge(table(overrides));
 	world.deps = { judge: fake.judge, config: boundaryConfig() };
@@ -168,8 +181,20 @@ given("both aspects were accepted at revision 5", value => {
 	const world = w(value);
 	world.state = registeredState();
 	world.state.revision = 5;
-	recordAcceptance(world.state, { aspect: "business", revision: 5, label: "serves_business_need", approved: true, confidence: 0.9 });
-	recordAcceptance(world.state, { aspect: "architecture", revision: 5, label: "sound_for_next_change", approved: true, confidence: 0.9 });
+	recordAcceptance(world.state, {
+		aspect: "business",
+		revision: 5,
+		label: "serves_business_need",
+		approved: true,
+		confidence: 0.9,
+	});
+	recordAcceptance(world.state, {
+		aspect: "architecture",
+		revision: 5,
+		label: "sound_for_next_change",
+		approved: true,
+		confidence: 0.9,
+	});
 });
 
 when("business is submitted again at revision 5 and changes its verdict", async value => {
@@ -186,7 +211,13 @@ then("the new business verdict replaces the earlier business verdict", value => 
 
 then("the architecture record at revision 5 is unchanged", value => {
 	const record = acceptanceAt(w(value).state, "architecture");
-	expect(record).toEqual({ aspect: "architecture", revision: 5, label: "sound_for_next_change", approved: true, confidence: 0.9 });
+	expect(record).toEqual({
+		aspect: "architecture",
+		revision: 5,
+		label: "sound_for_next_change",
+		approved: true,
+		confidence: 0.9,
+	});
 });
 
 // Scenario 3 (outline) -----------------------------------------------------
@@ -240,7 +271,9 @@ given("the claim asserts that a feature works", value => {
 
 when("the submission carries that claim text and no execution or code item", async value => {
 	const world = configure(value);
-	world.outcome = await submit(world, { evidence: [{ kind: "user", quote: world.claim ?? "the export feature works" }] });
+	world.outcome = await submit(world, {
+		evidence: [{ kind: "user", quote: world.claim ?? "the export feature works" }],
+	});
 });
 
 then("it is refused before judgment", value => {
@@ -294,7 +327,11 @@ then("the item contains the command that ran and its observed output", value => 
 	const valid = world.outcomes?.[0];
 	expect(valid?.details?.["approved"]).toBe(true);
 	const basis = asRecord((valid?.details?.["basis"] as unknown[] | undefined)?.[0]);
-	expect(asRecord(basis?.["execution"])).toMatchObject({ status: "selected", id: "evidence_1", quote: "bun test\n12 pass / 0 fail" });
+	expect(asRecord(basis?.["execution"])).toMatchObject({
+		status: "selected",
+		id: "evidence_1",
+		quote: "bun test\n12 pass / 0 fail",
+	});
 });
 
 then("a bare proposed command without output does not satisfy execution evidence", value => {
@@ -348,8 +385,16 @@ then("Jev reports a separate verdict for each topic", value => {
 
 then("each passed topic identifies the submitted evidence that establishes it", value => {
 	const basis = w(value).outcome?.details?.["basis"] as Array<Record<string, unknown>> | undefined;
-	expect(basis?.[0]?.["execution"]).toEqual({ status: "selected", id: "evidence_1", quote: "bun test: 12 pass / 0 fail" });
-	expect(basis?.[0]?.["code"]).toEqual({ status: "selected", id: "evidence_2", quote: "export const count = 1;" });
+	expect(basis?.[0]?.["execution"]).toEqual({
+		status: "selected",
+		id: "evidence_1",
+		quote: "bun test: 12 pass / 0 fail",
+	});
+	expect(basis?.[0]?.["code"]).toEqual({
+		status: "selected",
+		id: "evidence_2",
+		quote: "export const count = 1;",
+	});
 	expect(basis?.[1]?.["execution"]).toMatchObject({ status: "selected", id: "evidence_1" });
 });
 
@@ -366,7 +411,10 @@ then("a topic without supporting evidence is not reported as met", value => {
 given("the aspect-level answer approves the claim", value => {
 	const world = w(value);
 	world.state = registeredState();
-	world.state.planTopics = [topic("collect", "Report coverage"), topic("verify", "Verify the report")];
+	world.state.planTopics = [
+		topic("collect", "Report coverage"),
+		topic("verify", "Verify the report"),
+	];
 	configure(value, {
 		topic_1: { probability: 0.95 },
 		topic_1_execution: { label: "evidence_1", confidence: 0.9 },
@@ -444,12 +492,28 @@ given("both aspects were accepted at revision 4", value => {
 	const world = w(value);
 	world.state = registeredState();
 	world.state.revision = 4;
-	recordAcceptance(world.state, { aspect: "business", revision: 4, label: "serves_business_need", approved: true, confidence: 0.9 });
-	recordAcceptance(world.state, { aspect: "architecture", revision: 4, label: "sound_for_next_change", approved: true, confidence: 0.9 });
+	recordAcceptance(world.state, {
+		aspect: "business",
+		revision: 4,
+		label: "serves_business_need",
+		approved: true,
+		confidence: 0.9,
+	});
+	recordAcceptance(world.state, {
+		aspect: "architecture",
+		revision: 4,
+		label: "sound_for_next_change",
+		approved: true,
+		confidence: 0.9,
+	});
 });
 
 when("a consequential implementation action advances the work to revision 5", value => {
-	recordAction(w(value).state, { tool: "write", target: "src/report.ts", excerpt: "wrote the report counter" });
+	recordAction(w(value).state, {
+		tool: "write",
+		target: "src/report.ts",
+		excerpt: "wrote the report counter",
+	});
 	expect(w(value).state.revision).toBe(5);
 });
 
@@ -462,7 +526,11 @@ then("neither earlier acceptance counts for revision 5", value => {
 then("fresh execution and code evidence are required for a new acceptance", async value => {
 	const world = w(value);
 	const deps = { judge: answeringJudge({}).judge, config: boundaryConfig() };
-	const outcome = await acceptance(deps, world.state, { aspect: "business", claim: "the report serves the owner's need", evidence: [] });
+	const outcome = await acceptance(deps, world.state, {
+		aspect: "business",
+		claim: "the report serves the owner's need",
+		evidence: [],
+	});
 	expect(outcome.ok).toBe(false);
 	expect(outcome.text).toContain("at least one quoted evidence item");
 	expect(acceptanceAt(world.state, "business")).toBeUndefined();
@@ -470,8 +538,20 @@ then("fresh execution and code evidence are required for a new acceptance", asyn
 
 then("a plan revision also invalidates the previous acceptance", value => {
 	const state = w(value).state;
-	recordAcceptance(state, { aspect: "business", revision: state.revision, label: "serves_business_need", approved: true, confidence: 0.9 });
-	recordAcceptance(state, { aspect: "architecture", revision: state.revision, label: "sound_for_next_change", approved: true, confidence: 0.9 });
+	recordAcceptance(state, {
+		aspect: "business",
+		revision: state.revision,
+		label: "serves_business_need",
+		approved: true,
+		confidence: 0.9,
+	});
+	recordAcceptance(state, {
+		aspect: "architecture",
+		revision: state.revision,
+		label: "sound_for_next_change",
+		approved: true,
+		confidence: 0.9,
+	});
 	invalidatePlan(state);
 	expect(state.acceptance).toEqual([]);
 	expect(state.planTopics).toEqual([]);
@@ -484,12 +564,22 @@ given("an acceptance judgment is refused", async value => {
 	const fake = answeringJudge({ needs_development: { probability: 0.95 } });
 	world.pi = fakePi();
 	world.ctx = fakeCtx();
-	createJevController({ judge: fake.judge, config: boundaryConfig(), zod: fakeZod() }).register(world.pi.api);
+	createJevController({ judge: fake.judge, config: boundaryConfig(), zod: fakeZod() }).register(
+		world.pi.api,
+	);
 	const pi = world.pi;
-	await pi.callTool("jev_triage", { request: REQUEST, evidence: [{ kind: "user", quote: REQUEST }] }, world.ctx);
+	await pi.callTool(
+		"jev_triage",
+		{ request: REQUEST, evidence: [{ kind: "user", quote: REQUEST }] },
+		world.ctx,
+	);
 	const refusal = await pi.callTool(
 		"jev_acceptance",
-		{ aspect: "business", claim: "the report serves the owner's need", evidence: [{ kind: "user", quote: "the report is done" }] },
+		{
+			aspect: "business",
+			claim: "the report serves the owner's need",
+			evidence: [{ kind: "user", quote: "the report is done" }],
+		},
 		world.ctx,
 	);
 	expect(toolText(refusal)).toContain("A claim about the work is not evidence for it");
@@ -501,7 +591,18 @@ when("the executor continues implementation and ends the session", async value =
 	const pi = world.pi;
 	expect(pi).toBeDefined();
 	if (pi === undefined) return;
-	world.block = blockReason(await pi.emit("tool_call", { type: "tool_call", toolCallId: "call-write", toolName: "write", input: { path: "src/report.ts", content: "export const count = 2;" } }, world.ctx));
+	world.block = blockReason(
+		await pi.emit(
+			"tool_call",
+			{
+				type: "tool_call",
+				toolCallId: "call-write",
+				toolName: "write",
+				input: { path: "src/report.ts", content: "export const count = 2;" },
+			},
+			world.ctx,
+		),
+	);
 	world.stop = stopDecision(await pi.emit("session_stop", stopEvent(), world.ctx));
 	const context = await pi.callTool("jev_context", { action: "list" }, world.ctx);
 	world.contextText = toolText(context);
@@ -532,7 +633,10 @@ then("the refusal remains disclosed as a diagnostic", value => {
 given("a developer review passed and a course check reported on course", async value => {
 	const world = w(value);
 	world.state = registeredState();
-	const fake = answeringJudge({ review: { label: "sound", confidence: 0.9 }, course: { label: "on_course", confidence: 0.9 } });
+	const fake = answeringJudge({
+		review: { label: "sound", confidence: 0.9 },
+		course: { label: "on_course", confidence: 0.9 },
+	});
 	const deps: ActivityDeps = { judge: fake.judge, config: boundaryConfig() };
 	world.calls = fake.calls;
 	world.reviewOutcome = await review(deps, world.state, {
@@ -541,14 +645,18 @@ given("a developer review passed and a course check reported on course", async v
 		claim: "the report counts every covered line",
 		evidence: [{ kind: "code", quote: "export const count = 1;" }],
 	});
-	world.courseOutcome = await courseCheck(deps, world.state, { claim: "Implement the report counter under the approved plan" });
+	world.courseOutcome = await courseCheck(deps, world.state, {
+		claim: "Implement the report counter under the approved plan",
+	});
 });
 
 when("the executor relies on them as acceptance", value => {
 	const world = w(value);
 	expect(world.reviewOutcome?.ok).toBe(true);
 	expect(world.courseOutcome?.ok).toBe(true);
-	expect(world.calls.some(call => call.questions.some(question => question.name === "acceptance"))).toBe(false);
+	expect(
+		world.calls.some(call => call.questions.some(question => question.name === "acceptance")),
+	).toBe(false);
 });
 
 then("business and architecture acceptance remain missing", value => {
@@ -569,7 +677,10 @@ then("neither check is reported as approval of the delivered outcome", value => 
 
 const COMPLETION_PLAN = "## Collect the numbers\n\nRead the run data and report the count.\n";
 
-async function developedTask(value: unknown, overrides: Record<string, FakeAnswerSource> = {}): Promise<AcceptanceWorld> {
+async function developedTask(
+	value: unknown,
+	overrides: Record<string, FakeAnswerSource> = {},
+): Promise<AcceptanceWorld> {
 	const world = w(value);
 	const artifactsDir = await fakeArtifacts({ "coverage-plan.md": COMPLETION_PLAN });
 	const fake = answeringJudge({
@@ -598,31 +709,72 @@ async function developedTask(value: unknown, overrides: Record<string, FakeAnswe
 	const ctx = fakeCtx({ artifactsDir });
 	world.pi = pi;
 	world.ctx = ctx;
-	createJevController({ judge: fake.judge, config: boundaryConfig(), zod: fakeZod() }).register(pi.api);
+	createJevController({ judge: fake.judge, config: boundaryConfig(), zod: fakeZod() }).register(
+		pi.api,
+	);
 	const evidence = [{ kind: "user" as const, quote: COMPLETION_REQUEST }];
-	const triaged = toolDetails(await pi.callTool("jev_triage", { request: COMPLETION_REQUEST, evidence }, ctx));
+	const triaged = toolDetails(
+		await pi.callTool("jev_triage", { request: COMPLETION_REQUEST, evidence }, ctx),
+	);
 	expect(triaged["needsDevelopment"]).toBe(true);
-	const requirements = toolDetails(await pi.callTool("jev_requirements", {
-		request: COMPLETION_REQUEST,
-		items: [{ text: "Report coverage", source: COMPLETION_REQUEST }],
-		evidence,
-	}, ctx));
+	const requirements = toolDetails(
+		await pi.callTool(
+			"jev_requirements",
+			{
+				request: COMPLETION_REQUEST,
+				items: [{ text: "Report coverage", source: COMPLETION_REQUEST }],
+				evidence,
+			},
+			ctx,
+		),
+	);
 	expect(requirements["approved"]).toBe(true);
-	await pi.callTool("jev_plan_review", {
-		phase: "outline",
-		steps: [{ id: "collect", summary: "Collect the numbers", requirement: "Report coverage" }],
-		evidence,
-	}, ctx);
-	await pi.callTool("jev_plan_review", {
-		phase: "detail",
-		plan: "local://coverage-plan.md",
-		topic: { id: "collect", section: "Collect the numbers", paths: ["src/report.ts"], requirement: "Report coverage" },
-		evidence,
-	}, ctx);
-	const finalized = toolDetails(await pi.callTool("jev_plan_review", { phase: "finalize", plan: "local://coverage-plan.md", evidence }, ctx));
+	await pi.callTool(
+		"jev_plan_review",
+		{
+			phase: "outline",
+			steps: [{ id: "collect", summary: "Collect the numbers", requirement: "Report coverage" }],
+			evidence,
+		},
+		ctx,
+	);
+	await pi.callTool(
+		"jev_plan_review",
+		{
+			phase: "detail",
+			plan: "local://coverage-plan.md",
+			topic: {
+				id: "collect",
+				section: "Collect the numbers",
+				paths: ["src/report.ts"],
+				requirement: "Report coverage",
+			},
+			evidence,
+		},
+		ctx,
+	);
+	const finalized = toolDetails(
+		await pi.callTool(
+			"jev_plan_review",
+			{ phase: "finalize", plan: "local://coverage-plan.md", evidence },
+			ctx,
+		),
+	);
 	expect(finalized["verdict"]).toBe("serves");
-	await pi.emit("tool_result", toolResultEvent("write", { path: "src/report.ts", content: "export const count = 1;" }, "Wrote src/report.ts"), ctx);
-	await pi.emit("tool_result", toolResultEvent("bash", { command: "bun test" }, "12 pass / 0 fail"), ctx);
+	await pi.emit(
+		"tool_result",
+		toolResultEvent(
+			"write",
+			{ path: "src/report.ts", content: "export const count = 1;" },
+			"Wrote src/report.ts",
+		),
+		ctx,
+	);
+	await pi.emit(
+		"tool_result",
+		toolResultEvent("bash", { command: "bun test" }, "12 pass / 0 fail"),
+		ctx,
+	);
 	return world;
 }
 
@@ -644,7 +796,9 @@ when("the ordinary completion boundary is observed", async value => {
 
 then("the addon collects observed code and execution evidence", value => {
 	const world = w(value);
-	const automatic = (world.autoCalls ?? []).find(call => call.questions.some(question => question.name === "task_review"));
+	const automatic = (world.autoCalls ?? []).find(call =>
+		call.questions.some(question => question.name === "task_review"),
+	);
 	expect(automatic).toBeDefined();
 	const judged = JSON.stringify(automatic?.state);
 	expect(judged).toContain("Wrote src/report.ts");
@@ -656,7 +810,10 @@ then("it checks each plan task automatically", value => {
 	const outcomes = world.autoOutcomes ?? [];
 	expect(outcomes).toHaveLength(1);
 	expect(outcomes[0]?.subject).toBe("Jev · Plan acceptance");
-	expect(outcomes[0]?.outcome.details).toMatchObject({ tasks: [{ id: "collect", status: "missing_evidence" }], overall: { status: "not_checked" } });
+	expect(outcomes[0]?.outcome.details).toMatchObject({
+		tasks: [{ id: "collect", status: "missing_evidence" }],
+		overall: { status: "not_checked" },
+	});
 });
 
 then("it names the missing verification without requiring manual acceptance calls", value => {
@@ -681,7 +838,12 @@ when("the result is returned", async value => {
 	world.deps = { judge: fake.judge, config: boundaryConfig() };
 	world.calls = fake.calls;
 	const gap = await submit(world);
-	const defectFake = answeringJudge(table({ acceptance: { label: "business_gap", confidence: 0.9 }, topic_1: { probability: 0.2 } }));
+	const defectFake = answeringJudge(
+		table({
+			acceptance: { label: "business_gap", confidence: 0.9 },
+			topic_1: { probability: 0.2 },
+		}),
+	);
 	const defectDeps: ActivityDeps = { judge: defectFake.judge, config: boundaryConfig() };
 	const defect = await submit(
 		{ ...world, deps: defectDeps, calls: defectFake.calls },
@@ -700,11 +862,15 @@ then("the result identifies the requirement not yet demonstrated", value => {
 then("it names that requirement's approved verification section", value => {
 	const gap = w(value).outcomes?.[0];
 	expect(gap?.text).toContain("Read the run data and report the count.");
-	expect(gap?.details?.["unmetSections"]).toEqual([{ id: "collect", requirement: "Report coverage", section: SECTION }]);
+	expect(gap?.details?.["unmetSections"]).toEqual([
+		{ id: "collect", requirement: "Report coverage", section: SECTION },
+	]);
 });
 
 then("it directs the executor to observe that behavior before changing implementation", value => {
-	expect(w(value).outcomes?.[0]?.text).toContain("do not change the implementation before that observation");
+	expect(w(value).outcomes?.[0]?.text).toContain(
+		"do not change the implementation before that observation",
+	);
 });
 
 then("only an established defect directs an implementation repair", value => {
@@ -730,7 +896,11 @@ when("the task, revision or approved plan changes before the answer returns", as
 			registerTask(state, "Replace the report with a dashboard");
 		},
 		state => {
-			state.plan = { taskFingerprint: state.task?.fingerprint ?? "", planUrl: "local://other-plan.md", planDigest: "other" };
+			state.plan = {
+				taskFingerprint: state.task?.fingerprint ?? "",
+				planUrl: "local://other-plan.md",
+				planDigest: "other",
+			};
 		},
 	];
 	const outcomes: ToolOutcome[] = [];
@@ -745,7 +915,13 @@ when("the task, revision or approved plan changes before the answer returns", as
 			},
 			config: boundaryConfig(),
 		};
-		outcomes.push(await acceptance(deps, state, { aspect: "business", claim: "the report serves the owner's need", evidence: EVIDENCE }));
+		outcomes.push(
+			await acceptance(deps, state, {
+				aspect: "business",
+				claim: "the report serves the owner's need",
+				evidence: EVIDENCE,
+			}),
+		);
 		changed.push(state);
 	}
 	world.outcomes = outcomes;
@@ -783,7 +959,9 @@ given("an asynchronous project effect has been launched and not yet settled", as
 	world.pi = fakePi();
 	world.ctx = fakeCtx();
 	world.calls = fake.calls;
-	createJevController({ judge: fake.judge, config: boundaryConfig(), zod: fakeZod() }).register(world.pi.api);
+	createJevController({ judge: fake.judge, config: boundaryConfig(), zod: fakeZod() }).register(
+		world.pi.api,
+	);
 	const pi = world.pi;
 	await pi.emit(
 		"tool_result",
@@ -834,7 +1012,18 @@ then("ordinary work and completion continue", async value => {
 	const world = w(value);
 	const pi = world.pi;
 	if (pi === undefined) return;
-	const block = blockReason(await pi.emit("tool_call", { type: "tool_call", toolCallId: "call-write", toolName: "write", input: { path: "src/report.ts", content: "export const count = 2;" } }, world.ctx));
+	const block = blockReason(
+		await pi.emit(
+			"tool_call",
+			{
+				type: "tool_call",
+				toolCallId: "call-write",
+				toolName: "write",
+				input: { path: "src/report.ts", content: "export const count = 2;" },
+			},
+			world.ctx,
+		),
+	);
 	const stop = stopDecision(await pi.emit("session_stop", stopEvent(), world.ctx));
 	expect(block).toBeUndefined();
 	expect(stop).toBeUndefined();
@@ -851,31 +1040,54 @@ async function checkOutcome(world: AcceptanceWorld): Promise<void> {
 	world.toolResult = await world.pi!.callTool("jev_acceptance", { aspect: "outcome" }, world.ctx);
 }
 
-given("recorded code changes and a running verification for an approved requirement", async value => {
-	const world = w(value);
-	const fake = answeringJudge({
-		coverage: { probability: 0.95 },
-		item_1: { probability: 0.95 },
-		requirement_1: { label: "observed" },
-		requirement_1_execution: question => ({ label: question.options?.["evidence_2"] === undefined ? "none" : "evidence_2" }),
-		requirement_1_code: { label: "evidence_1" },
-	});
-	const pi = fakePi();
-	const ctx = fakeCtx();
-	world.pi = pi;
-	world.ctx = ctx;
-	world.calls = fake.calls;
-	createJevController({ judge: fake.judge, config: boundaryConfig(), zod: fakeZod() }).register(pi.api);
-	await pi.emit("before_agent_start", { reason: "prompt", prompt: OUTCOME_REQUEST }, ctx);
-	const requirements = await pi.callTool("jev_requirements", { items: [{ text: OUTCOME_REQUEST, source: OUTCOME_REQUEST }] }, ctx);
-	expect(toolDetails(requirements)["approved"]).toBe(true);
-	await pi.emit("tool_result", toolResultEvent("write", { path: "coverage.ts", content: OUTCOME_CODE }, "Wrote coverage.ts"), ctx);
-	await pi.emit("tool_result", {
-		type: "tool_result", toolName: "bash", toolCallId: "call-verify", input: { command: OUTCOME_COMMAND },
-		content: [{ type: "text", text: "Started in background" }], isError: false,
-		details: { async: { jobId: "verify", type: "bash", state: "running" } },
-	}, ctx);
-});
+given(
+	"recorded code changes and a running verification for an approved requirement",
+	async value => {
+		const world = w(value);
+		const fake = answeringJudge({
+			coverage: { probability: 0.95 },
+			item_1: { probability: 0.95 },
+			requirement_1: { label: "observed" },
+			requirement_1_execution: question => ({
+				label: question.options?.["evidence_2"] === undefined ? "none" : "evidence_2",
+			}),
+			requirement_1_code: { label: "evidence_1" },
+		});
+		const pi = fakePi();
+		const ctx = fakeCtx();
+		world.pi = pi;
+		world.ctx = ctx;
+		world.calls = fake.calls;
+		createJevController({ judge: fake.judge, config: boundaryConfig(), zod: fakeZod() }).register(
+			pi.api,
+		);
+		await pi.emit("before_agent_start", { reason: "prompt", prompt: OUTCOME_REQUEST }, ctx);
+		const requirements = await pi.callTool(
+			"jev_requirements",
+			{ items: [{ text: OUTCOME_REQUEST, source: OUTCOME_REQUEST }] },
+			ctx,
+		);
+		expect(toolDetails(requirements)["approved"]).toBe(true);
+		await pi.emit(
+			"tool_result",
+			toolResultEvent("write", { path: "coverage.ts", content: OUTCOME_CODE }, "Wrote coverage.ts"),
+			ctx,
+		);
+		await pi.emit(
+			"tool_result",
+			{
+				type: "tool_result",
+				toolName: "bash",
+				toolCallId: "call-verify",
+				input: { command: OUTCOME_COMMAND },
+				content: [{ type: "text", text: "Started in background" }],
+				isError: false,
+				details: { async: { jobId: "verify", type: "bash", state: "running" } },
+			},
+			ctx,
+		);
+	},
+);
 
 when("the executor checks outcome acceptance without a claim or quotes", async value => {
 	await checkOutcome(w(value));
@@ -889,43 +1101,79 @@ then("Jev reports the pending verification without judging the outcome", value =
 
 when("the verification finishes and the executor checks again", async value => {
 	const world = w(value);
-	await world.pi!.emit("context", { messages: [{
-		role: "custom", customType: "async-result", timestamp: Date.now() + 100, content: OUTCOME_OUTPUT,
-		details: { jobs: [{ jobId: "verify", type: "bash", status: "completed" }] },
-	}] }, world.ctx);
+	await world.pi!.emit(
+		"context",
+		{
+			messages: [
+				{
+					role: "custom",
+					customType: "async-result",
+					timestamp: Date.now() + 100,
+					content: OUTCOME_OUTPUT,
+					details: { jobs: [{ jobId: "verify", type: "bash", status: "completed" }] },
+				},
+			],
+		},
+		world.ctx,
+	);
 	await checkOutcome(world);
 });
 
 then("the outcome passes and cites the recorded code and completed test output", value => {
-	expect(toolDetails(w(value).toolResult)).toMatchObject({ approved: true, requirements: [{
-		status: "met",
-		code: { quote: expect.stringContaining(OUTCOME_CODE) },
-		execution: { quote: expect.stringContaining(OUTCOME_OUTPUT) },
-	}] });
+	expect(toolDetails(w(value).toolResult)).toMatchObject({
+		approved: true,
+		requirements: [
+			{
+				status: "met",
+				code: { quote: expect.stringContaining(OUTCOME_CODE) },
+				execution: { quote: expect.stringContaining(OUTCOME_OUTPUT) },
+			},
+		],
+	});
 });
 
-then("repeating the check on unchanged work returns the verdict without another judgment", async value => {
-	const world = w(value);
-	await checkOutcome(world);
-	expect(toolDetails(world.toolResult)).toMatchObject({ replayed: true, approved: true });
-	expect(world.calls).toHaveLength(2);
-});
+then(
+	"repeating the check on unchanged work returns the verdict without another judgment",
+	async value => {
+		const world = w(value);
+		await checkOutcome(world);
+		expect(toolDetails(world.toolResult)).toMatchObject({ replayed: true, approved: true });
+		expect(world.calls).toHaveLength(2);
+	},
+);
 
 when("the executor edits the code and checks again without rerunning verification", async value => {
 	const world = w(value);
-	await world.pi!.emit("tool_result", toolResultEvent("write", { path: "coverage.ts", content: "export const coverage = 0;" }, "Changed coverage.ts"), world.ctx);
+	await world.pi!.emit(
+		"tool_result",
+		toolResultEvent(
+			"write",
+			{ path: "coverage.ts", content: "export const coverage = 0;" },
+			"Changed coverage.ts",
+		),
+		world.ctx,
+	);
 	await checkOutcome(world);
 });
 
-then("Jev reports the requirement as missing evidence and does not reuse the previous verdict", value => {
-	const world = w(value);
-	const result = toolDetails(world.toolResult);
-	expect(result).toMatchObject({
-		approved: false, missing: [OUTCOME_REQUEST],
-		requirements: [{ execution: { status: "none" }, code: { quote: expect.stringContaining("export const coverage = 0;") } }],
-	});
-	expect(world.calls).toHaveLength(3);
-});
+then(
+	"Jev reports the requirement as missing evidence and does not reuse the previous verdict",
+	value => {
+		const world = w(value);
+		const result = toolDetails(world.toolResult);
+		expect(result).toMatchObject({
+			approved: false,
+			missing: [OUTCOME_REQUEST],
+			requirements: [
+				{
+					execution: { status: "none" },
+					code: { quote: expect.stringContaining("export const coverage = 0;") },
+				},
+			],
+		});
+		expect(world.calls).toHaveLength(3);
+	},
+);
 
 given("a registered plan with an observed result for its task", async value => {
 	await developedTask(value, {

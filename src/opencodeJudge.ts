@@ -8,9 +8,24 @@ import { normalizeAnswers, questionProblem, type Judge, type JudgeQuestion } fro
 import { asRecord } from "./types.js";
 
 type DecisionQuestion =
-	| { type: "predicate"; name: string; instructions: string; criteria: { true: string; false: string } }
-	| { type: "choice"; name: string; instructions: string; choices: { value: string; description: string }[] }
-	| { type: "score"; name: string; instructions: string; levels: { label: string; description: string }[] };
+	| {
+			type: "predicate";
+			name: string;
+			instructions: string;
+			criteria: { true: string; false: string };
+	  }
+	| {
+			type: "choice";
+			name: string;
+			instructions: string;
+			choices: { value: string; description: string }[];
+	  }
+	| {
+			type: "score";
+			name: string;
+			instructions: string;
+			levels: { label: string; description: string }[];
+	  };
 
 /** The slice of the plugin context this judge calls. */
 export type GenerateDecisions = (input: {
@@ -22,18 +37,30 @@ export type GenerateDecisions = (input: {
 const toDecision = (question: JudgeQuestion): DecisionQuestion => {
 	if (question.mode === "choice") {
 		return {
-			type: "choice", name: question.name, instructions: question.instructions,
-			choices: Object.entries(question.options ?? {}).map(([value, description]) => ({ value, description })),
+			type: "choice",
+			name: question.name,
+			instructions: question.instructions,
+			choices: Object.entries(question.options ?? {}).map(([value, description]) => ({
+				value,
+				description,
+			})),
 		};
 	}
 	if (question.mode === "score") {
 		return {
-			type: "score", name: question.name, instructions: question.instructions,
-			levels: (question.criteria ?? []).map((description, index) => ({ label: String(index), description })),
+			type: "score",
+			name: question.name,
+			instructions: question.instructions,
+			levels: (question.criteria ?? []).map((description, index) => ({
+				label: String(index),
+				description,
+			})),
 		};
 	}
 	return {
-		type: "predicate", name: question.name, instructions: question.instructions,
+		type: "predicate",
+		name: question.name,
+		instructions: question.instructions,
 		criteria: { true: question.trueMeaning ?? "", false: question.falseMeaning ?? "" },
 	};
 };
@@ -41,8 +68,10 @@ const toDecision = (question: JudgeQuestion): DecisionQuestion => {
 /** Re-shape one OpenCode decision answer as the TypeSafe answer `normalizeAnswers` reads. */
 const toEnvelopeAnswer = (answer: Record<string, unknown>): unknown => {
 	if (answer["type"] === "predicate") return { type: "noul", noul: answer["probability"] };
-	if (answer["type"] === "choice") return { type: "choice", choice: answer["choice"], confidence: answer["confidence"] };
-	if (answer["type"] === "score") return { type: "score", score: answer["score"], confidence: answer["confidence"] };
+	if (answer["type"] === "choice")
+		return { type: "choice", choice: answer["choice"], confidence: answer["confidence"] };
+	if (answer["type"] === "score")
+		return { type: "score", score: answer["score"], confidence: answer["confidence"] };
 	return { type: "error" };
 };
 
@@ -53,10 +82,18 @@ export function createOpenCodeJudge(generate: GenerateDecisions, model: string):
 	return async (state, questions) => {
 		const malformed = questionProblem(questions);
 		if (malformed !== undefined) {
-			return { ok: false, kind: "unusable", problem: `the judge request was refused before any call: ${malformed}` };
+			return {
+				ok: false,
+				kind: "unusable",
+				problem: `the judge request was refused before any call: ${malformed}`,
+			};
 		}
 		if (slash <= 0 || slash === model.length - 1) {
-			return { ok: false, kind: "unavailable", problem: `judge model ${JSON.stringify(model)} is not providerID/modelID` };
+			return {
+				ok: false,
+				kind: "unavailable",
+				problem: `judge model ${JSON.stringify(model)} is not providerID/modelID`,
+			};
 		}
 		let raw: unknown;
 		try {
@@ -66,19 +103,32 @@ export function createOpenCodeJudge(generate: GenerateDecisions, model: string):
 				questions: questions.map(toDecision),
 			});
 		} catch (error) {
-			return { ok: false, kind: "unavailable", problem: `the OpenCode decision request failed: ${error instanceof Error ? error.message : String(error)}` };
+			return {
+				ok: false,
+				kind: "unavailable",
+				problem: `the OpenCode decision request failed: ${error instanceof Error ? error.message : String(error)}`,
+			};
 		}
 		const result = asRecord(asRecord(raw)?.["data"]) ?? asRecord(raw);
 		const list = result?.["answers"];
-		if (!Array.isArray(list)) return { ok: false, kind: "unusable", problem: "the judge response carries no answers" };
+		if (!Array.isArray(list))
+			return { ok: false, kind: "unusable", problem: "the judge response carries no answers" };
 		const failed = list.map(asRecord).find(answer => answer?.["type"] === "error");
 		if (failed !== undefined) {
-			return { ok: false, kind: "unusable", problem: `the judge could not answer '${String(failed["name"])}': ${String(failed["reason"])}` };
+			return {
+				ok: false,
+				kind: "unusable",
+				problem: `the judge could not answer '${String(failed["name"])}': ${String(failed["reason"])}`,
+			};
 		}
-		const answers = Object.fromEntries(list.flatMap(value => {
-			const answer = asRecord(value);
-			return typeof answer?.["name"] === "string" ? [[answer["name"], toEnvelopeAnswer(answer)]] : [];
-		}));
+		const answers = Object.fromEntries(
+			list.flatMap(value => {
+				const answer = asRecord(value);
+				return typeof answer?.["name"] === "string"
+					? [[answer["name"], toEnvelopeAnswer(answer)]]
+					: [];
+			}),
+		);
 		const tokens = asRecord(result?.["tokens"]);
 		return normalizeAnswers(questions, {
 			answers,

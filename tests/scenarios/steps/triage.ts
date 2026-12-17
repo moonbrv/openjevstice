@@ -157,10 +157,14 @@ given("the executor proposes the topics {string} and {string}", (value, first, s
 
 when("triage judges each topic for this specific request", async value => {
 	const w = world(value);
-	w.outcome = await triage({ judge: answeringJudge(w.table).judge, config: boundaryConfig() }, w.state, {
-		request: w.request,
-		topics: w.topics ?? [],
-	});
+	w.outcome = await triage(
+		{ judge: answeringJudge(w.table).judge, config: boundaryConfig() },
+		w.state,
+		{
+			request: w.request,
+			topics: w.topics ?? [],
+		},
+	);
 });
 
 then("{string} is kept when it meets the confidence threshold", (value, topic) => {
@@ -237,7 +241,10 @@ then("an internal code change is not classified as an external deliverable", asy
 	w.secondState = state;
 	w.second = await triage(
 		{
-			judge: answeringJudge({ needs_development: { probability: 0.95 }, external_deliverable: { probability: 0.05 } }).judge,
+			judge: answeringJudge({
+				needs_development: { probability: 0.95 },
+				external_deliverable: { probability: 0.05 },
+			}).judge,
 			config: boundaryConfig(),
 		},
 		state,
@@ -304,15 +311,20 @@ then("the executor may continue independent work and submit clearer material", v
 
 // Scenario 9 -----------------------------------------------------------------
 
-given('the current owner message is {string}', (value, message) => {
+given("the current owner message is {string}", (value, message) => {
 	const w = setup(value);
 	w.state.request = { text: message, weight: "judged" };
 });
 
-when('the executor submits {string} to triage', async (value, submitted) => {
+when("the executor submits {string} to triage", async (value, submitted) => {
 	const w = world(value);
-	const fake = answeringJudge({ needs_development: { probability: 0.95 }, external_deliverable: { probability: 0 } });
-	w.outcome = await triage({ judge: fake.judge, config: boundaryConfig() }, w.state, { request: submitted });
+	const fake = answeringJudge({
+		needs_development: { probability: 0.95 },
+		external_deliverable: { probability: 0 },
+	});
+	w.outcome = await triage({ judge: fake.judge, config: boundaryConfig() }, w.state, {
+		request: submitted,
+	});
 	w.calls.push(...fake.calls);
 });
 
@@ -367,10 +379,22 @@ given("a judged change has no triage decision yet", value => {
 when("the executor reads a project file or performs a consequential action", async value => {
 	const w = world(value);
 	const pi = fakePi();
-	createJevController({ judge: answeringJudge({}).judge, config: boundaryConfig(), zod: fakeZod() }).register(pi.api);
+	createJevController({
+		judge: answeringJudge({}).judge,
+		config: boundaryConfig(),
+		zod: fakeZod(),
+	}).register(pi.api);
 	const ctx = fakeCtx();
 	await pi.emit("before_agent_start", { prompt: w.request, systemPrompt: [] }, ctx);
-	w.outcome = { ok: true, text: String(blockReason(await pi.emit("tool_call", toolCallEvent("write", { path: "src/a.ts", content: "x" }), ctx)) ?? ""), details: {} };
+	w.outcome = {
+		ok: true,
+		text: String(
+			blockReason(
+				await pi.emit("tool_call", toolCallEvent("write", { path: "src/a.ts", content: "x" }), ctx),
+			) ?? "",
+		),
+		details: {},
+	};
 });
 
 then("the action is not refused for missing triage", value => {
@@ -395,9 +419,13 @@ given("a valid triage request is ready", value => {
 
 when("the judge is unavailable during triage", async value => {
 	const w = world(value);
-	w.outcome = await triage({ judge: failingJudge("socket reset"), config: boundaryConfig() }, w.state, {
-		request: w.request,
-	});
+	w.outcome = await triage(
+		{ judge: failingJudge("socket reset"), config: boundaryConfig() },
+		w.state,
+		{
+			request: w.request,
+		},
+	);
 });
 
 then("no development or simple registration is created", value => {

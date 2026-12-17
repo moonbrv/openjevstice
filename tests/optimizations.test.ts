@@ -25,11 +25,31 @@ describe("OMP + DeepSeek optimizations", () => {
 
 	test("before_agent_start keeps systemPrompt stable across quiet and judged turns for KV cache", async () => {
 		const pi = fakePi();
-		createJevController({ judge: answeringJudge({}).judge, config: config(), zod: fakeZod() }).register(pi.api);
+		createJevController({
+			judge: answeringJudge({}).judge,
+			config: config(),
+			zod: fakeZod(),
+		}).register(pi.api);
 		const ctx = fakeCtx();
-		const [quiet] = await pi.emit("before_agent_start", { reason: "prompt", prompt: "Explain parser.ts", systemPrompt: ["Host"] }, ctx);
-		const [judged] = await pi.emit("before_agent_start", { reason: "prompt", prompt: "Fix parser.ts", systemPrompt: ["Host"] }, ctx);
-		const [research] = await pi.emit("before_agent_start", { reason: "prompt", prompt: "Fact-check this report against sources", systemPrompt: ["Host"] }, ctx);
+		const [quiet] = await pi.emit(
+			"before_agent_start",
+			{ reason: "prompt", prompt: "Explain parser.ts", systemPrompt: ["Host"] },
+			ctx,
+		);
+		const [judged] = await pi.emit(
+			"before_agent_start",
+			{ reason: "prompt", prompt: "Fix parser.ts", systemPrompt: ["Host"] },
+			ctx,
+		);
+		const [research] = await pi.emit(
+			"before_agent_start",
+			{
+				reason: "prompt",
+				prompt: "Fact-check this report against sources",
+				systemPrompt: ["Host"],
+			},
+			ctx,
+		);
 		expect(quiet).toEqual(judged);
 		expect(judged).toEqual(research);
 		const prompt = (judged as { systemPrompt: string[] }).systemPrompt.join("\n");
@@ -39,12 +59,30 @@ describe("OMP + DeepSeek optimizations", () => {
 	});
 
 	test("gates.ts allows safe null/fd redirects and read-only fd while keeping real writes consequential", () => {
-		for (const cmd of ["git log 2>/dev/null", "git status 2>&1", "ls >/dev/null", "fd src", "fd -e ts src 2>/dev/null"]) {
+		for (const cmd of [
+			"git log 2>/dev/null",
+			"git status 2>&1",
+			"ls >/dev/null",
+			"fd src",
+			"fd -e ts src 2>/dev/null",
+		]) {
 			expect({ cmd, nonMutating: isNonMutatingCommand(cmd) }).toEqual({ cmd, nonMutating: true });
-			expect({ cmd, consequential: isConsequentialMutation("bash", { command: cmd }) }).toEqual({ cmd, consequential: false });
+			expect({ cmd, consequential: isConsequentialMutation("bash", { command: cmd }) }).toEqual({
+				cmd,
+				consequential: false,
+			});
 		}
-		for (const cmd of ["git log > out.txt", "fd -x rm", "fd --exec=rm src", "fd -Hx touch", "fd -IX touch"]) {
-			expect({ cmd, consequential: isConsequentialMutation("bash", { command: cmd }) }).toEqual({ cmd, consequential: true });
+		for (const cmd of [
+			"git log > out.txt",
+			"fd -x rm",
+			"fd --exec=rm src",
+			"fd -Hx touch",
+			"fd -IX touch",
+		]) {
+			expect({ cmd, consequential: isConsequentialMutation("bash", { command: cmd }) }).toEqual({
+				cmd,
+				consequential: true,
+			});
 		}
 	});
 
@@ -52,7 +90,13 @@ describe("OMP + DeepSeek optimizations", () => {
 		const cwd = await fakeArtifacts({});
 		try {
 			const archive = createContextArchive(cwd);
-			const saved = archive.put({ kind: "owner", origin: "prompt", sessionId: "s1", content: "Fix bug", sequence: 1 });
+			const saved = archive.put({
+				kind: "owner",
+				origin: "prompt",
+				sessionId: "s1",
+				content: "Fix bug",
+				sequence: 1,
+			});
 			const dir = join(cwd, ".opencode", "jev", "context");
 			await writeFile(join(dir, ".DS_Store"), "mac-finder-meta");
 			expect(archive.list().map(item => item.id)).toEqual([saved.id]);
@@ -74,10 +118,18 @@ describe("OMP + DeepSeek optimizations", () => {
 		const pi = fakePi();
 		createJevController({ judge: judge.judge, config: config(), zod: fakeZod() }).register(pi.api);
 		const ctx = fakeCtx();
-		const call = () => pi.callTool("jev_consult", {
-			mode: "boolean", question: "Is the token present?", context: "Token present.",
-			trueMeaning: "present", falseMeaning: "absent",
-		}, ctx);
+		const call = () =>
+			pi.callTool(
+				"jev_consult",
+				{
+					mode: "boolean",
+					question: "Is the token present?",
+					context: "Token present.",
+					trueMeaning: "present",
+					falseMeaning: "absent",
+				},
+				ctx,
+			);
 		const [first, second] = await Promise.all([call(), call()]);
 		expect(judge.calls).toHaveLength(1);
 		expect(toolDetails(first)["resultId"]).toBeDefined();
@@ -85,7 +137,8 @@ describe("OMP + DeepSeek optimizations", () => {
 	});
 
 	test("jev_plan_review phase=detail supports batch topics[] in one judge call", async () => {
-		const planBody = "# Plan\n\n## Step 1\nEdit src/a.ts and test.\n\n## Step 2\nEdit src/b.ts and test.\n";
+		const planBody =
+			"# Plan\n\n## Step 1\nEdit src/a.ts and test.\n\n## Step 2\nEdit src/b.ts and test.\n";
 		const state = freshState();
 		const req1 = "Update a";
 		const req2 = "Update b";
@@ -117,13 +170,23 @@ describe("OMP + DeepSeek optimizations", () => {
 		];
 		const input = { phase: "detail", plan: "local://plan.md", topics, evidence: ev };
 		expect((await planReview(deps, state, { ...input, topic: topics[0] })).ok).toBe(false);
-		expect((await planReview(deps, state, { ...input, topics: [topics[0], { ...topics[1], section: "Step 1" }] })).ok).toBe(false);
+		expect(
+			(
+				await planReview(deps, state, {
+					...input,
+					topics: [topics[0], { ...topics[1], section: "Step 1" }],
+				})
+			).ok,
+		).toBe(false);
 		expect(judge.calls).toHaveLength(callsBefore);
 		const batch = await planReview(deps, state, input);
 		expect(batch.ok).toBe(true);
 		expect(judge.calls.length - callsBefore).toBe(1);
 		expect(state.planDraft?.details.map(d => d.id)).toEqual(["s1", "s2"]);
-		const revision = { ...input, topics: topics.map(topic => ({ ...topic, paths: ["src/new.ts"] })) };
+		const revision = {
+			...input,
+			topics: topics.map(topic => ({ ...topic, paths: ["src/new.ts"] })),
+		};
 		const partial = answeringJudge({
 			detail_1: { label: "ready", confidence: 0.95 },
 			detail_2: { label: "missing_check", confidence: 0.95 },
@@ -142,15 +205,23 @@ describe("OMP + DeepSeek optimizations", () => {
 		registerTask(state, "Draft memo", true);
 		const longPara = `Revenue   grew 12% in Q4. ${"Details here. ".repeat(35)}`;
 		let flagged = false;
-		const judge: Parameters<typeof createJevController>[0]["judge"] = async (_state, questions) => ({
+		const judge: Parameters<typeof createJevController>[0]["judge"] = async (
+			_state,
+			questions,
+		) => ({
 			ok: true,
 			answers: questions.map(q => {
 				if (q.mode === "choice") {
 					const labels = Object.keys(q.options ?? {});
-					const pick = labels.includes("supported") ? "supported" : labels.includes("relevant") ? "relevant" : labels[0]!;
+					const pick = labels.includes("supported")
+						? "supported"
+						: labels.includes("relevant")
+							? "relevant"
+							: labels[0]!;
 					return { name: q.name, mode: "choice", label: pick, confidence: 0.95 };
 				}
-				if (q.name.includes("language")) return { name: q.name, mode: "noul", probability: 0.95, confidence: 0.95 };
+				if (q.name.includes("language"))
+					return { name: q.name, mode: "noul", probability: 0.95, confidence: 0.95 };
 				if (!flagged && q.name.includes("protocol")) {
 					flagged = true;
 					return { name: q.name, mode: "noul", probability: 0.95, confidence: 0.95 };
@@ -176,15 +247,21 @@ describe("OMP + DeepSeek optimizations", () => {
 			],
 		};
 		expect((await antiSlop(deps, state, baseSubmission)).ok).toBe(false);
-		const exact = { ...baseSubmission, artifact: longPara.replace("Revenue   grew", "Revenue grew") };
+		const exact = {
+			...baseSubmission,
+			artifact: longPara.replace("Revenue   grew", "Revenue grew"),
+		};
 		const first = await antiSlop(deps, state, exact);
 		expect(first.ok).toBe(true);
 		expect(first.text).toContain("Editing protocol (en):");
 		const firstFindings = (first.details?.["findings"] as Array<{ quote?: string }>) ?? [];
 		expect(firstFindings[0]?.quote).toBe(exact.artifact.trim());
-		expect(first.text).toContain("…\"");
+		expect(first.text).toContain('…"');
 
-		const second = await antiSlop(deps, state, { ...exact, artifact: `${exact.artifact} Updated.` });
+		const second = await antiSlop(deps, state, {
+			...exact,
+			artifact: `${exact.artifact} Updated.`,
+		});
 		expect(second.ok).toBe(true);
 		expect(second.text).toContain("already provided earlier in this session");
 		expect(second.text.length).toBeLessThan(first.text.length);
@@ -194,18 +271,22 @@ describe("OMP + DeepSeek optimizations", () => {
 		const state = freshState();
 		state.request = { text: "Build app", weight: "judged" };
 		const judge = answeringJudge({});
-		const outcome = await triage(
-			{ judge: judge.judge, config: config() },
-			state,
-			{ request: "Build app", topics: Array.from({ length: 205 }, (_, i) => `topic_${i}`) },
-		);
+		const outcome = await triage({ judge: judge.judge, config: config() }, state, {
+			request: "Build app",
+			topics: Array.from({ length: 205 }, (_, i) => `topic_${i}`),
+		});
 		expect(outcome.ok).toBe(false);
 		expect(judge.calls.length).toBe(0);
 	});
 
 	test("later diagnostics preserve linked receipts and exact excerpts", () => {
 		const journal = createDiagnosticResults();
-		const scope = { objective: "obj", sources: new Map([["doc.md", { kind: "local material" as const, text: "Alpha   Beta\nGamma", whole: true }]]) };
+		const scope = {
+			objective: "obj",
+			sources: new Map([
+				["doc.md", { kind: "local material" as const, text: "Alpha   Beta\nGamma", whole: true }],
+			]),
+		};
 		const binding = { scope, objective: "obj", revision: 1 };
 		const tx = journal.begin(binding);
 		expect(tx.verify("doc.md", "Alpha Beta Gamma", false)).toBe(false);
@@ -213,7 +294,9 @@ describe("OMP + DeepSeek optimizations", () => {
 		expect(tx.verify("doc.md", "Alpha Beta Gamma", true)).toBe(false);
 		expect(tx.verify("doc.md", "Alpha   Beta\nGamma", true)).toBe(true);
 		for (let i = 0; i < 120; i += 1) {
-			journal.begin(binding).record("jev_consult", `s${i}`, { q: i }, { ok: true, text: "ok", details: {} });
+			journal
+				.begin(binding)
+				.record("jev_consult", `s${i}`, { q: i }, { ok: true, text: "ok", details: {} });
 		}
 		expect(journal.read("result-1", binding)?.applicability).toBe("current");
 		expect(journal.read("result-120", binding)).toBeDefined();
@@ -232,10 +315,18 @@ describe("OMP + DeepSeek optimizations", () => {
 			freshState(),
 			{
 				artifact: "The output is A B.",
-				claims: [{ statement: "The output is A B.", evidence: [{ source: "example.json", quote: '"output":"A B"' }] }],
+				claims: [
+					{
+						statement: "The output is A B.",
+						evidence: [{ source: "example.json", quote: '"output":"A B"' }],
+					},
+				],
 			},
 			"Verify exact output",
-			locator => locator === "example.json" ? { kind: "local material", text: '{"output":"A  B"}' } : undefined,
+			locator =>
+				locator === "example.json"
+					? { kind: "local material", text: '{"output":"A  B"}' }
+					: undefined,
 		);
 		expect(outcome.details?.["claims"]).toMatchObject([{ evidence: [{ verified: false }] }]);
 		expect(judge.calls[0]?.state).toMatchObject({ claims: [{ evidence: [] }] });

@@ -26,22 +26,34 @@ export function setVisible(current: SessionResults | undefined, visible: boolean
 }
 
 const SYMBOLS: Readonly<Record<ResultEvent["tone"], string>> = {
-	success: "✓", error: "✗", warning: "!", info: "•", muted: "–",
+	success: "✓",
+	error: "✗",
+	warning: "!",
+	info: "•",
+	muted: "–",
 };
 
 /** `✓ Plan review · detail · Passed · result-4`; automatic checks are marked `(auto)`. */
 export function resultRow(event: ResultEvent): string {
 	const name = event.automatic ? `${event.name} (auto)` : event.name;
-	const parts = [name, event.target, event.verdict, event.resultId].filter((part): part is string => part !== undefined && part.length > 0);
+	const parts = [name, event.target, event.verdict, event.resultId].filter(
+		(part): part is string => part !== undefined && part.length > 0,
+	);
 	return `${SYMBOLS[event.tone]} ${parts.join(" · ")}`;
 }
 
 const COUNT_LABELS: Readonly<Record<CheckCount, string>> = {
-	passed: "passed", failed: "failed", inconclusive: "inconclusive", unavailable: "unavailable", not_checked: "not checked",
+	passed: "passed",
+	failed: "failed",
+	inconclusive: "inconclusive",
+	unavailable: "unavailable",
+	not_checked: "not checked",
 };
 
 /** `4 passed, 1 failed, 1 inconclusive`: only non-zero counts, or `no checks yet`. */
 export function countsRow(checks: Readonly<Record<CheckCount, number>>): string {
-	const parts = CHECK_COUNTS.filter(key => checks[key] > 0).map(key => `${checks[key]} ${COUNT_LABELS[key]}`);
+	const parts = CHECK_COUNTS.filter(key => checks[key] > 0).map(
+		key => `${checks[key]} ${COUNT_LABELS[key]}`,
+	);
 	return parts.length === 0 ? "no checks yet" : parts.join(", ");
 }

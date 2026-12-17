@@ -1,5 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import {
+	copyFile,
+	mkdir,
+	mkdtemp,
+	readdir,
+	readFile,
+	rm,
+	symlink,
+	unlink,
+	writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
@@ -13,7 +23,9 @@ const ownerInput = {
 	origin: "interactive" as const,
 };
 
-const withArchive = async (run: (cwd: string, archive: ContextArchive) => Promise<void>): Promise<void> => {
+const withArchive = async (
+	run: (cwd: string, archive: ContextArchive) => Promise<void>,
+): Promise<void> => {
 	const cwd = await mkdtemp(join(tmpdir(), "jev-context-"));
 	try {
 		await run(cwd, createContextArchive(cwd));
@@ -31,9 +43,14 @@ const withOutside = async (run: (outside: string) => Promise<void>): Promise<voi
 	}
 };
 
-const recordPath = (cwd: string, id: string): string => join(cwd, ".opencode", "jev", "context", `${id}.json`);
+const recordPath = (cwd: string, id: string): string =>
+	join(cwd, ".opencode", "jev", "context", `${id}.json`);
 
-const tamper = async (cwd: string, id: string, change: (parsed: Record<string, unknown>) => void): Promise<void> => {
+const tamper = async (
+	cwd: string,
+	id: string,
+	change: (parsed: Record<string, unknown>) => void,
+): Promise<void> => {
 	const path = recordPath(cwd, id);
 	const parsed = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
 	change(parsed);
@@ -52,9 +69,12 @@ describe("T7.1 - storing and reloading trusted sources (s7)", () => {
 
 			const reloaded = createContextArchive(cwd);
 			expect(reloaded.read(stored.id).content).toBe(content);
-			expect(reloaded.list().map((source) => source.content)).toEqual([content]);
+			expect(reloaded.list().map(source => source.content)).toEqual([content]);
 
-			const parsed = JSON.parse(await readFile(recordPath(cwd, stored.id), "utf8")) as Record<string, unknown>;
+			const parsed = JSON.parse(await readFile(recordPath(cwd, stored.id), "utf8")) as Record<
+				string,
+				unknown
+			>;
 			expect(parsed.content).toBe(content);
 			expect(parsed.digest).toBe(stored.digest);
 		}));
@@ -62,7 +82,11 @@ describe("T7.1 - storing and reloading trusted sources (s7)", () => {
 	test("ids and digests are stable across archive instances", () =>
 		withArchive(async (cwd, archive) => {
 			const first = archive.put({ ...ownerInput, content: "stable", sequence: 7 });
-			const second = createContextArchive(cwd).put({ ...ownerInput, content: "stable", sequence: 7 });
+			const second = createContextArchive(cwd).put({
+				...ownerInput,
+				content: "stable",
+				sequence: 7,
+			});
 
 			expect(second).toEqual(first);
 		}));
@@ -73,7 +97,7 @@ describe("T7.1 - storing and reloading trusted sources (s7)", () => {
 			const second = archive.put({ ...ownerInput, content: "same text", sequence: 1 });
 
 			expect(first.id).not.toBe(second.id);
-			expect(archive.list().map((source) => source.sequence)).toEqual([1, 2]);
+			expect(archive.list().map(source => source.sequence)).toEqual([1, 2]);
 		}));
 
 	test("list is deterministic per-session chronological order", () =>
@@ -84,8 +108,12 @@ describe("T7.1 - storing and reloading trusted sources (s7)", () => {
 			archive.put({ ...ownerInput, sessionId: "session-b", content: "b-none", origin: "rpc" });
 
 			const expected = ["a5", "b1", "b2", "b-none"];
-			expect(archive.list().map((source) => source.content)).toEqual(expected);
-			expect(createContextArchive(cwd).list().map((source) => source.content)).toEqual(expected);
+			expect(archive.list().map(source => source.content)).toEqual(expected);
+			expect(
+				createContextArchive(cwd)
+					.list()
+					.map(source => source.content),
+			).toEqual(expected);
 		}));
 
 	test("a missing archive directory lists nothing and a missing record throws", () =>
@@ -96,12 +124,46 @@ describe("T7.1 - storing and reloading trusted sources (s7)", () => {
 });
 
 describe("T7.2 - integrity and immutability (s7)", () => {
-	const corruptCases: { name: string; change: (parsed: Record<string, unknown>) => void; message: RegExp }[] = [
-		{ name: "content edited in place", change: (parsed) => { parsed.content = "changed"; }, message: /digest|mismatch/i },
-		{ name: "session edited", change: (parsed) => { parsed.sessionId = "session-2"; }, message: /id|mismatch/i },
-		{ name: "sequence edited", change: (parsed) => { parsed.sequence = 99; }, message: /id|mismatch/i },
-		{ name: "unknown extra key", change: (parsed) => { parsed.evil = true; }, message: /unknown field/i },
-		{ name: "version changed", change: (parsed) => { parsed.version = 2; }, message: /version/i },
+	const corruptCases: {
+		name: string;
+		change: (parsed: Record<string, unknown>) => void;
+		message: RegExp;
+	}[] = [
+		{
+			name: "content edited in place",
+			change: parsed => {
+				parsed.content = "changed";
+			},
+			message: /digest|mismatch/i,
+		},
+		{
+			name: "session edited",
+			change: parsed => {
+				parsed.sessionId = "session-2";
+			},
+			message: /id|mismatch/i,
+		},
+		{
+			name: "sequence edited",
+			change: parsed => {
+				parsed.sequence = 99;
+			},
+			message: /id|mismatch/i,
+		},
+		{
+			name: "unknown extra key",
+			change: parsed => {
+				parsed.evil = true;
+			},
+			message: /unknown field/i,
+		},
+		{
+			name: "version changed",
+			change: parsed => {
+				parsed.version = 2;
+			},
+			message: /version/i,
+		},
 	];
 
 	for (const { name, change, message } of corruptCases) {
@@ -157,7 +219,15 @@ describe("T7.2 - integrity and immutability (s7)", () => {
 describe("T7.3 - rejected ids, paths and storage (s7)", () => {
 	test("read rejects ids that are not full lowercase sha256 hex", () =>
 		withArchive(async (_cwd, archive) => {
-			for (const id of ["", "..", "../x", "/etc/passwd", "ABCDEF", "a".repeat(63), "a".repeat(64) + "a"]) {
+			for (const id of [
+				"",
+				"..",
+				"../x",
+				"/etc/passwd",
+				"ABCDEF",
+				"a".repeat(63),
+				"a".repeat(64) + "a",
+			]) {
 				expect(() => archive.read(id)).toThrow(/invalid|not a context source id/i);
 			}
 			expect(() => archive.read(5 as never)).toThrow(/invalid|not a context source id/i);
@@ -165,7 +235,7 @@ describe("T7.3 - rejected ids, paths and storage (s7)", () => {
 
 	test("a symlinked archive root is refused", () =>
 		withArchive(async (cwd, _archive) =>
-			withOutside(async (outside) => {
+			withOutside(async outside => {
 				await mkdir(join(cwd, ".opencode", "jev"), { recursive: true });
 				await symlink(outside, join(cwd, ".opencode", "jev", "context"));
 				const archive = createContextArchive(cwd);
@@ -173,22 +243,24 @@ describe("T7.3 - rejected ids, paths and storage (s7)", () => {
 				expect(() => archive.put(ownerInput)).toThrow(/symbolic link/i);
 				expect(() => archive.list()).toThrow(/symbolic link/i);
 				expect(await readdir(outside)).toEqual([]);
-			})));
+			}),
+		));
 
 	test("a symlinked .opencode ancestor is refused", () =>
 		withArchive(async (cwd, _archive) =>
-			withOutside(async (outside) => {
+			withOutside(async outside => {
 				await symlink(outside, join(cwd, ".opencode"));
 				const archive = createContextArchive(cwd);
 
 				expect(() => archive.put(ownerInput)).toThrow(/symbolic link/i);
 				expect(() => archive.list()).toThrow(/symbolic link/i);
 				expect(await readdir(outside)).toEqual([]);
-			})));
+			}),
+		));
 
 	test("a symlinked .opencode/jev ancestor is refused", () =>
 		withArchive(async (cwd, _archive) =>
-			withOutside(async (outside) => {
+			withOutside(async outside => {
 				await mkdir(join(cwd, ".opencode"), { recursive: true });
 				await symlink(outside, join(cwd, ".opencode", "jev"));
 				const archive = createContextArchive(cwd);
@@ -196,7 +268,8 @@ describe("T7.3 - rejected ids, paths and storage (s7)", () => {
 				expect(() => archive.put(ownerInput)).toThrow(/symbolic link/i);
 				expect(() => archive.list()).toThrow(/symbolic link/i);
 				expect(await readdir(outside)).toEqual([]);
-			})));
+			}),
+		));
 
 	test("a symlinked record is refused", () =>
 		withArchive(async (cwd, archive) => {
@@ -211,7 +284,7 @@ describe("T7.3 - rejected ids, paths and storage (s7)", () => {
 		}));
 
 	test("non-directory storage and a missing cwd are explicit errors", () =>
-		withArchive(async (cwd) => {
+		withArchive(async cwd => {
 			await writeFile(join(cwd, ".opencode"), "not a directory", "utf8");
 			const archive = createContextArchive(cwd);
 
@@ -226,18 +299,26 @@ describe("T7.3 - rejected ids, paths and storage (s7)", () => {
 describe("T7.4 - supplied provenance only (s7)", () => {
 	test("put stores provenance text without reading any external file", () =>
 		withArchive(async (cwd, archive) => {
-			const stored = archive.put({ ...ownerInput, source: "/etc/hostname", approval: "owner-approved" });
+			const stored = archive.put({
+				...ownerInput,
+				source: "/etc/hostname",
+				approval: "owner-approved",
+			});
 
 			expect(stored.source).toBe("/etc/hostname");
 			expect(stored.approval).toBe("owner-approved");
 			expect(archive.read(stored.id)).toEqual(stored);
-			expect(await readdir(join(cwd, ".opencode", "jev", "context"))).toEqual([`${stored.id}.json`]);
-			expect(Object.keys(archive).sort()).toEqual(["list", "put", "read"]);
+			expect(await readdir(join(cwd, ".opencode", "jev", "context"))).toEqual([
+				`${stored.id}.json`,
+			]);
+			expect(Object.keys(archive).toSorted()).toEqual(["list", "put", "read"]);
 		}));
 
 	test("invalid provenance fields are rejected before any write", () =>
 		withArchive(async (cwd, archive) => {
-			expect(() => archive.put({ ...ownerInput, extra: true } as never)).toThrow(/unexpected field/i);
+			expect(() => archive.put({ ...ownerInput, extra: true } as never)).toThrow(
+				/unexpected field/i,
+			);
 			expect(() => archive.put({ ...ownerInput, kind: "invented" } as never)).toThrow(/kind/i);
 			expect(() => archive.put({ ...ownerInput, origin: "invented" } as never)).toThrow(/origin/i);
 			expect(() => archive.put({ ...ownerInput, sessionId: "" })).toThrow(/session/i);

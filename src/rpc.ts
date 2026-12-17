@@ -8,7 +8,13 @@
 import { Rpc } from "@opencode/plugin/rpc";
 
 /** Session check counts, as `/jev-status` reports them. */
-export const CHECK_COUNTS = ["passed", "failed", "inconclusive", "unavailable", "not_checked"] as const;
+export const CHECK_COUNTS = [
+	"passed",
+	"failed",
+	"inconclusive",
+	"unavailable",
+	"not_checked",
+] as const;
 export type CheckCount = (typeof CHECK_COUNTS)[number];
 
 export const Jevstice = Rpc.define({

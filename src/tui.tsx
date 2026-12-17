@@ -63,21 +63,31 @@ export default Plugin.define({
 		};
 		let removeSection: (() => void) | undefined;
 		const showSection = () => {
-			removeSection ??= context.ui.slot({ append: "sidebar.content", render: input => <Section sessionID={input.sessionID} /> });
+			removeSection ??= context.ui.slot({
+				append: "sidebar.content",
+				render: input => <Section sessionID={input.sessionID} />,
+			});
 		};
 		const stopResults = rpc.events.on("result", event => {
 			const result = event.data as unknown as ResultEvent;
-			setSessions(all => ({ ...all, [result.sessionID]: addResult(all[result.sessionID], result) }));
+			setSessions(all => ({
+				...all,
+				[result.sessionID]: addResult(all[result.sessionID], result),
+			}));
 			showSection();
 		});
 		const stopSidebar = rpc.events.on("sidebar", event => {
 			const change = event.data as unknown as SidebarEvent;
-			setSessions(all => ({ ...all, [change.sessionID]: setVisible(all[change.sessionID], change.visible) }));
+			setSessions(all => ({
+				...all,
+				[change.sessionID]: setVisible(all[change.sessionID], change.visible),
+			}));
 			if (change.visible) showSection();
 		});
 
 		return () => {
-			for (const stop of [stopNotices, stopResults, stopSidebar]) if (typeof stop === "function") stop();
+			for (const stop of [stopNotices, stopResults, stopSidebar])
+				if (typeof stop === "function") stop();
 			removeSection?.();
 		};
 	},

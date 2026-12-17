@@ -76,7 +76,11 @@ function setup(value: unknown): TextWorld {
 
 async function run(w: TextWorld): Promise<ToolOutcome> {
 	const fake = answeringJudge(w.table);
-	w.outcome = await textReview({ judge: fake.judge, config: boundaryConfig() }, w.state, w.params ?? {});
+	w.outcome = await textReview(
+		{ judge: fake.judge, config: boundaryConfig() },
+		w.state,
+		w.params ?? {},
+	);
 	w.calls += fake.calls.length;
 	w.callStates.push(...fake.calls.map(call => call.state));
 	w.questionSets.push(...fake.calls.map(call => call.questions.map(question => question.name)));
@@ -99,7 +103,10 @@ const STRUCTURED_TEXT = [
 	"Second prose paragraph with another claim.",
 ].join("\n");
 
-const STRUCTURED_PROSE = ["First prose paragraph with a claim.", "Second prose paragraph with another claim."];
+const STRUCTURED_PROSE = [
+	"First prose paragraph with a claim.",
+	"Second prose paragraph with another claim.",
+];
 
 // Background ---------------------------------------------------------------
 
@@ -141,8 +148,10 @@ when("the executor submits the text for review", async value => {
 then("a {string} rule is applied to {string}", (value, submitted, target) => {
 	const w = world(value);
 	const material = w.callStates[0] as Record<string, unknown> | undefined;
-	const expectedTarget = submitted === "fragment" ? "each canonical prose fragment" : "the complete exact text once";
-	const expectedQuestions = submitted === "fragment" ? ["fragment_1_1", "fragment_2_1"] : ["text_rule_1"];
+	const expectedTarget =
+		submitted === "fragment" ? "each canonical prose fragment" : "the complete exact text once";
+	const expectedQuestions =
+		submitted === "fragment" ? ["fragment_1_1", "fragment_2_1"] : ["text_rule_1"];
 	const appliedScope = w.scope;
 	if (appliedScope === undefined) throw new Error("the submitted rule scope was not recorded");
 	expect(submitted).toBe(appliedScope);
@@ -180,20 +189,26 @@ then("the result names the violating fragment", value => {
 	const w = world(value);
 	expect(w.outcome?.ok).toBe(false);
 	expect(w.outcome?.text).toContain(w.body ?? "");
-	expect((w.outcome?.details?.["defects"] as Array<Record<string, unknown>> | undefined)?.[0]?.["fragment"]).toBe(w.body);
+	expect(
+		(w.outcome?.details?.["defects"] as Array<Record<string, unknown>> | undefined)?.[0]?.[
+			"fragment"
+		],
+	).toBe(w.body);
 });
 
 then("it reproduces the submitted rule text byte-identically", value => {
 	const w = world(value);
 	expect(w.outcome?.text).toContain(w.rule ?? "");
-	expect((w.outcome?.details?.["defects"] as Array<Record<string, unknown>> | undefined)?.[0]?.["rule"]).toBe(w.rule);
+	expect(
+		(w.outcome?.details?.["defects"] as Array<Record<string, unknown>> | undefined)?.[0]?.["rule"],
+	).toBe(w.rule);
 });
 
 then("the result offers neither a replacement sentence nor style advice", value => {
 	const w = world(value);
 	const defects = w.outcome?.details?.["defects"] as Array<Record<string, unknown>> | undefined;
 	expect(defects).toHaveLength(1);
-	expect(Object.keys(defects?.[0] ?? {}).sort()).toEqual(["class", "fragment", "rule"]);
+	expect(Object.keys(defects?.[0] ?? {}).toSorted()).toEqual(["class", "fragment", "rule"]);
 	expect(w.outcome?.text).not.toMatch(/advice|suggest|should|rewrit/i);
 });
 
@@ -286,7 +301,10 @@ then("the review is not reported as clean", value => {
 
 given("the submitted text has more fragments than the configured review bound", value => {
 	const w = setup(value);
-	w.body = Array.from({ length: POLICY.maxTextFragments + 1 }, (_, index) => `Абзац номер ${index + 1}.`).join("\n\n");
+	w.body = Array.from(
+		{ length: POLICY.maxTextFragments + 1 },
+		(_, index) => `Абзац номер ${index + 1}.`,
+	).join("\n\n");
 	w.params = { text: w.body, rules: [{ class: "register", rule: "Пишите простыми словами." }] };
 });
 
@@ -321,8 +339,16 @@ given("the submission has {string}", (value, defect) => {
 				: defect === "a rule without class or text"
 					? { text: "Отчёт готов.", rules: [{ rule: "Пишите простыми словами." }] }
 					: defect === "an unknown rule scope"
-						? { text: "Отчёт готов.", rules: [{ class: "register", rule: "Пишите простыми словами.", scope: "paragraph" }] }
-						: { text: "## Section\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```text\nexample\n```", rules: [{ ...rule, scope: "fragment" }] };
+						? {
+								text: "Отчёт готов.",
+								rules: [
+									{ class: "register", rule: "Пишите простыми словами.", scope: "paragraph" },
+								],
+							}
+						: {
+								text: "## Section\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```text\nexample\n```",
+								rules: [{ ...rule, scope: "fragment" }],
+							};
 	w.params = params;
 	w.expectedField =
 		defect === "empty text"
@@ -370,7 +396,9 @@ given("the text review establishes a violation", async value => {
 	w.table.fragment_1_1 = () => ({ probability: w.violate === true ? 0.9 : 0.05 });
 	const fake = answeringJudge(w.table);
 	const pi = fakePi();
-	createJevController({ judge: fake.judge, config: boundaryConfig(), zod: fakeZod() }).register(pi.api);
+	createJevController({ judge: fake.judge, config: boundaryConfig(), zod: fakeZod() }).register(
+		pi.api,
+	);
 	const ctx = fakeCtx({ sessionId: "text-defect-session" });
 	w.result = await pi.callTool("jev_text_review", w.params, ctx);
 	w.details = toolDetails(w.result);
@@ -409,7 +437,10 @@ then("the finding remains recorded as diagnostic evidence", value => {
 then("the executor may resubmit corrected text at any time", async value => {
 	const w = world(value);
 	w.violate = false;
-	const corrected = { text: "Мы проверили пайплайн.", rules: [{ class: "jargon", rule: w.rule, scope: "fragment" }] };
+	const corrected = {
+		text: "Мы проверили пайплайн.",
+		rules: [{ class: "jargon", rule: w.rule, scope: "fragment" }],
+	};
 	const result = await w.pi!.callTool("jev_text_review", corrected, w.ctx);
 	expect(toolText(result)).toContain("no violation");
 	expect(toolDetails(result)["approved"]).toBe(true);
@@ -419,7 +450,10 @@ then("the executor may resubmit corrected text at any time", async value => {
 
 given("a valid text review", value => {
 	const w = setup(value);
-	w.params = { text: "Отчёт готов.", rules: [{ class: "register", rule: "Пишите простыми словами." }] };
+	w.params = {
+		text: "Отчёт готов.",
+		rules: [{ class: "register", rule: "Пишите простыми словами." }],
+	};
 });
 
 when("the judge is unavailable", async value => {
@@ -453,7 +487,10 @@ then("ordinary work continues", value => {
 
 given("the identical text and rules were already judged", async value => {
 	const w = setup(value);
-	w.params = { text: "Мы осуществили оптимизацию пайплайна.", rules: [{ class: "jargon", rule: "Жаргон в прозе не употребляется.", scope: "fragment" }] };
+	w.params = {
+		text: "Мы осуществили оптимизацию пайплайна.",
+		rules: [{ class: "jargon", rule: "Жаргон в прозе не употребляется.", scope: "fragment" }],
+	};
 	w.table.fragment_1_1 = { probability: 0.93 };
 	await run(w);
 	expect(w.calls).toBe(1);

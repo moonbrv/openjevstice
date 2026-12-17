@@ -20,10 +20,15 @@ describe("T4 - diagnostic configuration", () => {
 
 	test("obsolete gate and schedule keys cannot restore blocking", () => {
 		const config = loadJevConfig({
-			cwd: "/work", home: "/home/owner",
+			cwd: "/work",
+			home: "/home/owner",
 			read: reader({
 				[USER_FILE]: JSON.stringify({ gates: { mutation: true, completion: true } }),
-				[PROJECT_FILE]: JSON.stringify({ gates: ["invalid"], courseCheck: { mode: "interval", interval: 0 }, routing: {} }),
+				[PROJECT_FILE]: JSON.stringify({
+					gates: ["invalid"],
+					courseCheck: { mode: "interval", interval: 0 },
+					routing: {},
+				}),
 			}),
 		});
 		expect(config).toEqual(DEFAULT_CONFIG);
@@ -31,7 +36,8 @@ describe("T4 - diagnostic configuration", () => {
 
 	test("the project file overrides inherited diagnostic preferences", () => {
 		const config = loadJevConfig({
-			cwd: "/work", home: "/home/owner",
+			cwd: "/work",
+			home: "/home/owner",
 			read: reader({
 				[USER_FILE]: JSON.stringify({ antiSlop: { mode: "off" } }),
 				[PROJECT_FILE]: JSON.stringify({ antiSlop: { mode: "advisory" } }),
@@ -43,7 +49,8 @@ describe("T4 - diagnostic configuration", () => {
 
 	test("empty diagnostic sections retain the defaults", () => {
 		const config = loadJevConfig({
-			cwd: "/work", home: "/home/owner",
+			cwd: "/work",
+			home: "/home/owner",
 			read: reader({ [PROJECT_FILE]: JSON.stringify({ antiSlop: {}, billing: {} }) }),
 		});
 		expect(config).toEqual(DEFAULT_CONFIG);
@@ -68,7 +75,8 @@ describe("T4 - diagnostic configuration", () => {
 
 	test("the removed enforce mode is diagnosed rather than restored", () => {
 		const config = loadJevConfig({
-			cwd: "/work", home: "/home/owner",
+			cwd: "/work",
+			home: "/home/owner",
 			read: reader({ [PROJECT_FILE]: JSON.stringify({ antiSlop: { mode: "enforce" } }) }),
 		});
 		expect(config.antiSlop.mode).toBe("advisory");
@@ -115,7 +123,11 @@ describe("T4 - diagnostic configuration", () => {
 			}),
 		});
 
-		expect(overridden.billing).toEqual({ balance: 10, inputCostPerMillion: 0.05, outputCostPerMillion: 0.01 });
+		expect(overridden.billing).toEqual({
+			balance: 10,
+			inputCostPerMillion: 0.05,
+			outputCostPerMillion: 0.01,
+		});
 		expect(overridden.problems).toEqual([]);
 
 		const invalid = loadJevConfig({

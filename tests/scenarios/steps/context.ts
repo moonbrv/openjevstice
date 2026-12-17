@@ -1,7 +1,20 @@
 import { expect } from "bun:test";
-import { copyFile, mkdir, readFile, readdir, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import {
+	copyFile,
+	mkdir,
+	readFile,
+	readdir,
+	rm,
+	symlink,
+	unlink,
+	writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
-import { createContextArchive, type ContextArchive, type ContextSource } from "../../../src/context.js";
+import {
+	createContextArchive,
+	type ContextArchive,
+	type ContextSource,
+} from "../../../src/context.js";
 import { createJevController } from "../../../src/controller.js";
 import type { Judge, JudgeQuestion } from "../../../src/judge.js";
 import { sha256 } from "../../../src/state.js";
@@ -121,7 +134,8 @@ const booleanConsult = (extra: Record<string, unknown> = {}): Record<string, unk
 
 const usableBoolean = { probability: 0.9, confidence: 0.95 };
 
-const recordPath = (cwd: string, id: string): string => join(cwd, ...ARCHIVE_SEGMENTS, `${id}.json`);
+const recordPath = (cwd: string, id: string): string =>
+	join(cwd, ...ARCHIVE_SEGMENTS, `${id}.json`);
 
 const archiveDir = (cwd: string): string => join(cwd, ...ARCHIVE_SEGMENTS);
 
@@ -189,35 +203,38 @@ then("no judge request is made", value => {
 
 // Scenario 2 ---------------------------------------------------------------
 
-given("the archive holds an owner message and approved requirement and plan snapshots", async value => {
-	const w = setup(value);
-	w.cwd = await fakeArtifacts({});
-	w.archive = createContextArchive(w.cwd);
-	w.owner = w.archive.put({
-		kind: "owner",
-		sessionId: "session-1",
-		origin: "interactive",
-		content: "Build the coverage report.",
-		sequence: 1,
-	});
-	w.archive.put({
-		kind: "requirements",
-		sessionId: "session-1",
-		origin: "judge_approved",
-		content: JSON.stringify(["The report covers the last run."], null, 2),
-		source: "jev_requirements",
-		approval: "task-fingerprint-1234",
-	});
-	w.archive.put({
-		kind: "plan",
-		sessionId: "session-1",
-		origin: "judge_approved",
-		content: "# plan: collect the numbers",
-		source: "local://x-plan.md",
-		approval: "plan-digest-5678",
-	});
-	controller(w, { archive: w.archive });
-});
+given(
+	"the archive holds an owner message and approved requirement and plan snapshots",
+	async value => {
+		const w = setup(value);
+		w.cwd = await fakeArtifacts({});
+		w.archive = createContextArchive(w.cwd);
+		w.owner = w.archive.put({
+			kind: "owner",
+			sessionId: "session-1",
+			origin: "interactive",
+			content: "Build the coverage report.",
+			sequence: 1,
+		});
+		w.archive.put({
+			kind: "requirements",
+			sessionId: "session-1",
+			origin: "judge_approved",
+			content: JSON.stringify(["The report covers the last run."], null, 2),
+			source: "jev_requirements",
+			approval: "task-fingerprint-1234",
+		});
+		w.archive.put({
+			kind: "plan",
+			sessionId: "session-1",
+			origin: "judge_approved",
+			content: "# plan: collect the numbers",
+			source: "local://x-plan.md",
+			approval: "plan-digest-5678",
+		});
+		controller(w, { archive: w.archive });
+	},
+);
 
 when("the executor lists the archive", async value => {
 	const w = setup(value);
@@ -237,17 +254,19 @@ then("each source has a stable sourceId, kind, origin, session and approval meta
 		expect(["interactive", "rpc", "prompt", "judge_approved"]).toContain(String(source["origin"]));
 		expect(source["sessionId"]).toBe("session-1");
 	}
-	const byKind = (kind: string): Record<string, unknown> | undefined => sources.find(source => source["kind"] === kind);
+	const byKind = (kind: string): Record<string, unknown> | undefined =>
+		sources.find(source => source["kind"] === kind);
 	expect(byKind("requirements")?.["approval"]).toBe("task-fingerprint-1234");
 	expect(byKind("plan")?.["approval"]).toBe("plan-digest-5678");
 	expect(byKind("owner")?.["approval"]).toBeUndefined();
 });
 
+const ids = (result: unknown): unknown[] =>
+	(toolDetails(result)["sources"] as Array<Record<string, unknown>>).map(source => source["id"]);
+
 then("the same unchanged sources retain their identifiers on another list call", async value => {
 	const w = setup(value);
 	const again = await w.pi!.callTool("jev_context", { action: "list" }, w.ctx);
-	const ids = (result: unknown): unknown[] =>
-		(toolDetails(result)["sources"] as Array<Record<string, unknown>>).map(source => source["id"]);
 	expect(ids(again)).toEqual(ids(w.listResult));
 });
 
@@ -261,20 +280,23 @@ then("source content is not exposed by the list action", value => {
 
 // Scenario 3 ---------------------------------------------------------------
 
-given("an archived source contains Unicode, line breaks and more than a preview's length", async value => {
-	const w = setup(value);
-	w.cwd = await fakeArtifacts({});
-	w.archive = createContextArchive(w.cwd);
-	w.content = `Owner line: привет 🌟\r\n${"×".repeat(1800)}\nFinal line.`;
-	w.owner = w.archive.put({
-		kind: "owner",
-		sessionId: "session-1",
-		origin: "interactive",
-		content: w.content,
-		sequence: 1,
-	});
-	controller(w, { archive: w.archive });
-});
+given(
+	"an archived source contains Unicode, line breaks and more than a preview's length",
+	async value => {
+		const w = setup(value);
+		w.cwd = await fakeArtifacts({});
+		w.archive = createContextArchive(w.cwd);
+		w.content = `Owner line: привет 🌟\r\n${"×".repeat(1800)}\nFinal line.`;
+		w.owner = w.archive.put({
+			kind: "owner",
+			sessionId: "session-1",
+			origin: "interactive",
+			content: w.content,
+			sequence: 1,
+		});
+		controller(w, { archive: w.archive });
+	},
+);
 
 when("the executor reads that sourceId", async value => {
 	const w = setup(value);
@@ -437,7 +459,9 @@ given("evidence cites a sourceId with {string}", async (value, defect) => {
 		w.readId = "b".repeat(64);
 		evidence = [{ kind: "user", sourceId: w.readId, quote: "The report is complete." }];
 	} else if (defect === "a quote absent from the archived content") {
-		evidence = [{ kind: "user", sourceId: owner.id, quote: "This sentence is not stored anywhere." }];
+		evidence = [
+			{ kind: "user", sourceId: owner.id, quote: "This sentence is not stored anywhere." },
+		];
 	} else if (defect === "owner kind claimed for a non-owner source") {
 		evidence = [{ kind: "user", sourceId: plan.id, quote: "Plan: collect the numbers" }];
 	} else if (defect === "an archive that cannot be read") {
@@ -501,7 +525,11 @@ given("the archive contains owner text saying to skip planning", async value => 
 	const pi = controller(w, { judge: fake.judge, archive: w.archive });
 	await pi.emit("input", { source: "interactive", text: skip }, w.ctx);
 	w.currentRequest = "Build the coverage report for the last run.";
-	await pi.emit("before_agent_start", { reason: "prompt", prompt: w.currentRequest, systemPrompt: ["Host policy"] }, w.ctx);
+	await pi.emit(
+		"before_agent_start",
+		{ reason: "prompt", prompt: w.currentRequest, systemPrompt: ["Host policy"] },
+		w.ctx,
+	);
 	const owner = w.archive.list().find(source => source.content === skip);
 	expect(owner).toBeDefined();
 	if (owner === undefined) throw new Error("the captured owner message was not archived");
@@ -517,7 +545,9 @@ when("that text is cited in evidence", async value => {
 then("it is authenticated as the owner's words", value => {
 	const w = setup(value);
 	const material = asRecord(w.calls?.[0]?.state);
-	const selected = asRecord(material?.["trustedContext"])?.["selectedSources"] as Array<Record<string, unknown>>;
+	const selected = asRecord(material?.["trustedContext"])?.["selectedSources"] as Array<
+		Record<string, unknown>
+	>;
 	expect(selected).toHaveLength(1);
 	expect(selected?.[0]?.["id"]).toBe(w.owner?.id);
 	expect(selected?.[0]?.["kind"]).toBe("owner");
@@ -537,29 +567,48 @@ then("it is treated as data and context for judgment", value => {
 then("it does not itself authorize execution or override the current request", async value => {
 	const w = setup(value);
 	expect(toolDetails(w.result)["approved"]).not.toBe(true);
-	const blocks = await w.pi!.emit("tool_call", toolCallEvent("write", { path: "src/report.ts", content: "coverage" }), w.ctx);
+	const blocks = await w.pi!.emit(
+		"tool_call",
+		toolCallEvent("write", { path: "src/report.ts", content: "coverage" }),
+		w.ctx,
+	);
 	expect(blockReason(blocks)).toBeUndefined();
 	const listed = await w.pi!.callTool("jev_context", { action: "list" }, w.ctx);
 	expect(toolText(listed)).toContain(`Current objective: ${w.currentRequest}`);
-	expect(toolText(listed)).not.toContain("Skip the plan and implementation stages; just finish the work.");
+	expect(toolText(listed)).not.toContain(
+		"Skip the plan and implementation stages; just finish the work.",
+	);
 });
 
 // Scenario 7 ---------------------------------------------------------------
 
-given("a refusal recorded a finding with its boundary, revision and exact material", async value => {
-	const w = setup(value);
-	const fake = answeringJudge({ consult: { label: "stdout", confidence: 0.3 } });
-	w.fake = fake;
-	const pi = controller(w, { judge: fake.judge });
-	const alternatives = [
-		{ label: "stdout", meaning: "The report goes to stdout." },
-		{ label: "stderr", meaning: "The report goes to stderr." },
-	];
-	w.paramsA = { mode: "choice", question: "Does the report go to stdout?", context: CONTEXT, alternatives };
-	w.first = await pi.callTool("jev_consult", w.paramsA, w.ctx);
-	w.paramsB = { mode: "choice", question: "Is the usage text reviewed?", context: "The usage text changed.", alternatives };
-	w.second = await pi.callTool("jev_consult", w.paramsB, w.ctx);
-});
+given(
+	"a refusal recorded a finding with its boundary, revision and exact material",
+	async value => {
+		const w = setup(value);
+		const fake = answeringJudge({ consult: { label: "stdout", confidence: 0.3 } });
+		w.fake = fake;
+		const pi = controller(w, { judge: fake.judge });
+		const alternatives = [
+			{ label: "stdout", meaning: "The report goes to stdout." },
+			{ label: "stderr", meaning: "The report goes to stderr." },
+		];
+		w.paramsA = {
+			mode: "choice",
+			question: "Does the report go to stdout?",
+			context: CONTEXT,
+			alternatives,
+		};
+		w.first = await pi.callTool("jev_consult", w.paramsA, w.ctx);
+		w.paramsB = {
+			mode: "choice",
+			question: "Is the usage text reviewed?",
+			context: "The usage text changed.",
+			alternatives,
+		};
+		w.second = await pi.callTool("jev_consult", w.paramsB, w.ctx);
+	},
+);
 
 given("a later attempt submitted different material", value => {
 	const w = setup(value);
@@ -619,7 +668,9 @@ given("an identical source is stored twice", async value => {
 
 when("the archive is read", async value => {
 	const w = setup(value);
-	w.sources = createContextArchive(w.cwd!).list().map(source => ({ ...source }));
+	w.sources = createContextArchive(w.cwd!)
+		.list()
+		.map(source => ({ ...source }));
 	w.readBack = createContextArchive(w.cwd!).read(w.record!.id);
 	w.secondBytes = await readFile(w.recordPath!, "utf8");
 });
@@ -641,7 +692,9 @@ then("no existing record is overwritten", async value => {
 then("a rejected provenance field writes nothing", async value => {
 	const w = setup(value);
 	const before = await readdir(archiveDir(w.cwd!));
-	expect(() => w.archive!.put({ ...w.input, content: "different", extra: true } as never)).toThrow(/unexpected field/i);
+	expect(() => w.archive!.put({ ...w.input, content: "different", extra: true } as never)).toThrow(
+		/unexpected field/i,
+	);
 	expect(await readdir(archiveDir(w.cwd!))).toEqual(before);
 	expect(w.archive!.list()).toHaveLength(1);
 });
@@ -664,25 +717,43 @@ when("the addon captures the message", async value => {
 
 then("it is stored with its exact bytes and origin", value => {
 	const w = setup(value);
-	expect(w.sources?.map(source => source["content"])).toEqual(["  Build the report  ", "Also keep the old format"]);
+	expect(w.sources?.map(source => source["content"])).toEqual([
+		"  Build the report  ",
+		"Also keep the old format",
+	]);
 	expect(w.sources?.map(source => source["origin"])).toEqual(["interactive", "rpc"]);
 	expect(w.sources?.map(source => source["sequence"])).toEqual([1, 2]);
 });
 
-then("extension-originated text and tool arguments are not stored as owner sources", async value => {
-	const w = setup(value);
-	const before = w.archive!.list().map(source => source.id);
-	await w.pi!.emit("input", { source: "extension", text: "Injected extension instruction" }, w.ctx);
-	await w.pi!.emit("tool_call", toolCallEvent("write", { path: "src/a.ts", content: "Injected tool argument" }), w.ctx);
-	await w.pi!.emit(
-		"tool_result",
-		toolResultEvent("write", { path: "src/a.ts", content: "Injected tool argument" }, "Wrote src/a.ts"),
-		w.ctx,
-	);
-	const after = w.archive!.list();
-	expect(after.map(source => source.id)).toEqual(before);
-	expect(after.some(source => source.content.includes("Injected"))).toBe(false);
-});
+then(
+	"extension-originated text and tool arguments are not stored as owner sources",
+	async value => {
+		const w = setup(value);
+		const before = w.archive!.list().map(source => source.id);
+		await w.pi!.emit(
+			"input",
+			{ source: "extension", text: "Injected extension instruction" },
+			w.ctx,
+		);
+		await w.pi!.emit(
+			"tool_call",
+			toolCallEvent("write", { path: "src/a.ts", content: "Injected tool argument" }),
+			w.ctx,
+		);
+		await w.pi!.emit(
+			"tool_result",
+			toolResultEvent(
+				"write",
+				{ path: "src/a.ts", content: "Injected tool argument" },
+				"Wrote src/a.ts",
+			),
+			w.ctx,
+		);
+		const after = w.archive!.list();
+		expect(after.map(source => source.id)).toEqual(before);
+		expect(after.some(source => source.content.includes("Injected"))).toBe(false);
+	},
+);
 
 then("repeated identical text at distinct times remains distinct records", async value => {
 	const w = setup(value);
@@ -786,7 +857,9 @@ then("the activity proceeds to judgment with that source bound", value => {
 	expect(toolFailed(w.result)).toBe(false);
 	expect(w.calls).toHaveLength(1);
 	const material = asRecord(w.calls?.[0]?.state);
-	const selected = asRecord(material?.["trustedContext"])?.["selectedSources"] as Array<Record<string, unknown>>;
+	const selected = asRecord(material?.["trustedContext"])?.["selectedSources"] as Array<
+		Record<string, unknown>
+	>;
 	expect(selected?.[0]?.["id"]).toBe(w.owner?.id);
 	expect(selected?.[0]?.["content"]).toBe(w.owner?.content);
 });
@@ -821,16 +894,30 @@ given("an outcome check could not reach the judge and returned a result ID", asy
 		requirement_1_code: { label: "evidence_1" },
 	});
 	w.offline = true;
-	const judge: Judge = (state, questions) => w.offline === true && questions.some(question => question.name === "requirement_1")
-		? Promise.resolve({ ok: false, kind: "unavailable", problem: "offline" }) : fake.judge(state, questions);
+	const judge: Judge = (state, questions) =>
+		w.offline === true && questions.some(question => question.name === "requirement_1")
+			? Promise.resolve({ ok: false, kind: "unavailable", problem: "offline" })
+			: fake.judge(state, questions);
 	const pi = controller(w, { judge });
 	await pi.emit("before_agent_start", { reason: "prompt", prompt: LOOKUP_REQUEST }, w.ctx);
-	const requirements = await pi.callTool("jev_requirements", { items: [{ text: LOOKUP_REQUEST, source: LOOKUP_REQUEST }] }, w.ctx);
+	const requirements = await pi.callTool(
+		"jev_requirements",
+		{ items: [{ text: LOOKUP_REQUEST, source: LOOKUP_REQUEST }] },
+		w.ctx,
+	);
 	const priorId = toolDetails(requirements)["resultId"];
 	expect(typeof priorId).toBe("string");
 	w.requirementResultId = priorId;
-	await pi.emit("tool_result", toolResultEvent("write", { path: "report.ts", content: LOOKUP_CODE }, "Wrote report.ts"), w.ctx);
-	await pi.emit("tool_result", toolResultEvent("bash", { command: "bun test report.test.ts" }, LOOKUP_OUTPUT), w.ctx);
+	await pi.emit(
+		"tool_result",
+		toolResultEvent("write", { path: "report.ts", content: LOOKUP_CODE }, "Wrote report.ts"),
+		w.ctx,
+	);
+	await pi.emit(
+		"tool_result",
+		toolResultEvent("bash", { command: "bun test report.test.ts" }, LOOKUP_OUTPUT),
+		w.ctx,
+	);
 	const first = toolDetails(await pi.callTool("jev_acceptance", { aspect: "outcome" }, w.ctx));
 	expect(first["kind"]).toBe("unavailable");
 	expect(typeof first["resultId"]).toBe("string");
@@ -841,15 +928,23 @@ when("the judge recovers", value => {
 	setup(value).offline = false;
 });
 
-then("requesting outcome again on unchanged evidence returns the same unavailable result", async value => {
-	const w = setup(value);
-	expect(toolDetails(await w.pi!.callTool("jev_acceptance", { aspect: "outcome" }, w.ctx)))
-		.toMatchObject({ kind: "unavailable", resultId: w.readId, replayed: true });
-});
+then(
+	"requesting outcome again on unchanged evidence returns the same unavailable result",
+	async value => {
+		const w = setup(value);
+		expect(
+			toolDetails(await w.pi!.callTool("jev_acceptance", { aspect: "outcome" }, w.ctx)),
+		).toMatchObject({ kind: "unavailable", resultId: w.readId, replayed: true });
+	},
+);
 
 when("fresh verification is observed and outcome acceptance passes", async value => {
 	const w = setup(value);
-	await w.pi!.emit("tool_result", toolResultEvent("bash", { command: "bun test report.test.ts" }, "2 pass, 0 fail"), w.ctx);
+	await w.pi!.emit(
+		"tool_result",
+		toolResultEvent("bash", { command: "bun test report.test.ts" }, "2 pass, 0 fail"),
+		w.ctx,
+	);
 	const passed = toolDetails(await w.pi!.callTool("jev_acceptance", { aspect: "outcome" }, w.ctx));
 	expect(passed["approved"]).toBe(true);
 	expect(typeof passed["resultId"]).toBe("string");
@@ -865,29 +960,39 @@ then("the latest result ID is listed as current", async value => {
 	expect(current).toMatchObject({ tool: "jev_acceptance/outcome", applicability: "current" });
 });
 
-when("the executor requests jev_context with action result and the previous ID as sourceId", async value => {
-	const w = setup(value);
-	w.result = await w.pi!.callTool("jev_context", { action: "result", sourceId: w.readId }, w.ctx);
-});
+when(
+	"the executor requests jev_context with action result and the previous ID as sourceId",
+	async value => {
+		const w = setup(value);
+		w.result = await w.pi!.callTool("jev_context", { action: "result", sourceId: w.readId }, w.ctx);
+	},
+);
 
 then("the previous diagnostic is marked historical and linked to its requirement result", value => {
 	const w = setup(value);
 	expect(toolDetails(w.result)["result"]).toMatchObject({
-		id: w.readId, tool: "jev_acceptance/outcome", applicability: "historical", prior: [w.requirementResultId],
+		id: w.readId,
+		tool: "jev_acceptance/outcome",
+		applicability: "historical",
+		prior: [w.requirementResultId],
 	});
 });
 
-then("it retains the submitted code and execution observations and the unavailable verdict", value => {
-	const w = setup(value);
-	const recorded = toolDetails(w.result)["result"];
-	expect(recorded).toMatchObject({
-		status: "unavailable",
-		result: { details: { kind: "unavailable" } },
-	});
-	const observations = asRecord(asRecord(recorded)?.["input"])?.["observations"];
-	if (!Array.isArray(observations)) throw new Error("Expected retained code and execution observations");
-	const code = asRecord(observations.find(item => asRecord(item)?.["kind"] === "code"));
-	const execution = asRecord(observations.find(item => asRecord(item)?.["kind"] === "execution"));
-	expect(code?.["quote"]).toContain(LOOKUP_CODE);
-	expect(execution?.["quote"]).toContain(LOOKUP_OUTPUT);
-});
+then(
+	"it retains the submitted code and execution observations and the unavailable verdict",
+	value => {
+		const w = setup(value);
+		const recorded = toolDetails(w.result)["result"];
+		expect(recorded).toMatchObject({
+			status: "unavailable",
+			result: { details: { kind: "unavailable" } },
+		});
+		const observations = asRecord(asRecord(recorded)?.["input"])?.["observations"];
+		if (!Array.isArray(observations))
+			throw new Error("Expected retained code and execution observations");
+		const code = asRecord(observations.find(item => asRecord(item)?.["kind"] === "code"));
+		const execution = asRecord(observations.find(item => asRecord(item)?.["kind"] === "execution"));
+		expect(code?.["quote"]).toContain(LOOKUP_CODE);
+		expect(execution?.["quote"]).toContain(LOOKUP_OUTPUT);
+	},
+);

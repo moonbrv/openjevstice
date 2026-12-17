@@ -82,8 +82,16 @@ async function run(w: SearchWorld): Promise<ToolOutcome> {
 
 function twoCandidates(): Candidate[] {
 	return [
-		{ title: "Generic uptime blog", evidence: "a post that mentions nodes once", reason: "it mentions nodes" },
-		{ title: "Failure playbook", evidence: "the runbook for reporting node loss", reason: "it describes exactly this report step" },
+		{
+			title: "Generic uptime blog",
+			evidence: "a post that mentions nodes once",
+			reason: "it mentions nodes",
+		},
+		{
+			title: "Failure playbook",
+			evidence: "the runbook for reporting node loss",
+			reason: "it describes exactly this report step",
+		},
 	];
 }
 
@@ -100,12 +108,15 @@ given("ordinary Jev diagnostics are enabled", value => {
 
 // Scenario 1 -----------------------------------------------------------------
 
-given("each of two candidates has an exact excerpt and the executor's reason for considering it", value => {
-	const w = setup(value);
-	w.params = validParams();
-	w.candidates = twoCandidates();
-	w.table.candidate = { label: "candidate_2", confidence: POLICY.minConfidenceToApprove };
-});
+given(
+	"each of two candidates has an exact excerpt and the executor's reason for considering it",
+	value => {
+		const w = setup(value);
+		w.params = validParams();
+		w.candidates = twoCandidates();
+		w.table.candidate = { label: "candidate_2", confidence: POLICY.minConfidenceToApprove };
+	},
+);
 
 when("the judge selects the second candidate at the confidence floor", async value => {
 	await run(world(value));
@@ -129,9 +140,16 @@ then("the returned reason is byte-identical to the executor's second reason", va
 
 then("no judge-authored explanation is added", value => {
 	const w = world(value);
-	expect(Object.keys(w.outcome?.details ?? {}).sort()).toEqual(["confidence", "evidence", "reason", "title"]);
+	expect(Object.keys(w.outcome?.details ?? {}).toSorted()).toEqual([
+		"confidence",
+		"evidence",
+		"reason",
+		"title",
+	]);
 	// The text ends with the executor's own reason: nothing follows it.
-	expect(w.outcome?.text.endsWith(`the submitted reason was: ${w.candidates?.[1]?.reason ?? ""}`)).toBe(true);
+	expect(
+		w.outcome?.text.endsWith(`the submitted reason was: ${w.candidates?.[1]?.reason ?? ""}`),
+	).toBe(true);
 });
 
 // Scenario 2 (outline) -------------------------------------------------------
@@ -141,11 +159,26 @@ given("the query or candidate list has {string}", (value, defect) => {
 	w.defect = defect;
 	w.params =
 		defect === "fewer than two candidates"
-			? { query: "how to report node failure", candidates: [{ title: "only one", evidence: "an excerpt", reason: "a reason" }] }
+			? {
+					query: "how to report node failure",
+					candidates: [{ title: "only one", evidence: "an excerpt", reason: "a reason" }],
+				}
 			: defect === "a candidate without evidence"
-				? { query: "how to report node failure", candidates: [{ title: "one", evidence: "an excerpt", reason: "a reason" }, { title: "two", reason: "another reason" }] }
+				? {
+						query: "how to report node failure",
+						candidates: [
+							{ title: "one", evidence: "an excerpt", reason: "a reason" },
+							{ title: "two", reason: "another reason" },
+						],
+					}
 				: defect === "a candidate without a submitted reason"
-					? { query: "how to report node failure", candidates: [{ title: "one", evidence: "an excerpt", reason: "a reason" }, { title: "two", evidence: "another excerpt" }] }
+					? {
+							query: "how to report node failure",
+							candidates: [
+								{ title: "one", evidence: "an excerpt", reason: "a reason" },
+								{ title: "two", evidence: "another excerpt" },
+							],
+						}
 					: { query: "   ", candidates: twoCandidates() };
 	w.expectedField =
 		defect === "fewer than two candidates"
@@ -207,7 +240,8 @@ then("the result directs the executor to search again with better evidence", val
 then("no unrelated candidate is substituted", value => {
 	const w = world(value);
 	expect(w.outcome?.details?.["title"]).toBeUndefined();
-	for (const candidate of w.candidates ?? []) expect(w.outcome?.text).not.toContain(candidate.title);
+	for (const candidate of w.candidates ?? [])
+		expect(w.outcome?.text).not.toContain(candidate.title);
 });
 
 // Scenario 4 (outline) -------------------------------------------------------
@@ -251,12 +285,24 @@ given("a candidate was selected for the current query", async value => {
 	w.table.candidate = { label: "candidate_1", confidence: 0.9 };
 	const fake = answeringJudge(w.table);
 	const pi = fakePi();
-	createJevController({ judge: fake.judge, config: boundaryConfig(), zod: fakeZod() }).register(pi.api);
+	createJevController({ judge: fake.judge, config: boundaryConfig(), zod: fakeZod() }).register(
+		pi.api,
+	);
 	const ctx = fakeCtx({ sessionId: "search-session" });
-	await pi.emit("before_agent_start", { prompt: "Report the coverage of the last run", systemPrompt: [] }, ctx);
-	w.result = await pi.callTool("jev_search_relevance", { query: w.params["query"], candidates: w.candidates }, ctx);
+	await pi.emit(
+		"before_agent_start",
+		{ prompt: "Report the coverage of the last run", systemPrompt: [] },
+		ctx,
+	);
+	w.result = await pi.callTool(
+		"jev_search_relevance",
+		{ query: w.params["query"], candidates: w.candidates },
+		ctx,
+	);
 	w.selection = toolDetails(w.result);
-	w.selectionNotChecked = (w.selection["diagnostics"] as { work?: { not_checked?: number } } | undefined)?.work?.not_checked;
+	w.selectionNotChecked = (
+		w.selection["diagnostics"] as { work?: { not_checked?: number } } | undefined
+	)?.work?.not_checked;
 	w.calls += fake.calls.length;
 	expect(w.selection["title"]).toBe(twoCandidates()[0]?.title);
 	w.pi = pi;
@@ -267,7 +313,10 @@ when("the executor writes a note citing the selected source", async value => {
 	const w = world(value);
 	expect(w.pi).toBeDefined();
 	expect(w.ctx).toBeDefined();
-	const input = { path: "docs/research-notes.md", content: `Source: ${String(w.selection?.["title"] ?? "")}` };
+	const input = {
+		path: "docs/research-notes.md",
+		content: `Source: ${String(w.selection?.["title"] ?? "")}`,
+	};
 	w.block = blockReason(await w.pi!.emit("tool_call", toolCallEvent("write", input), w.ctx));
 	await w.pi!.emit("tool_result", toolResultEvent("write", input, "written"), w.ctx);
 	w.context = await w.pi!.callTool("jev_context", { action: "list" }, w.ctx);
@@ -290,7 +339,9 @@ then("the citation moves the project revision without changing the owner objecti
 
 then("the note write is recorded separately as unchecked work", value => {
 	const w = world(value);
-	const after = (toolDetails(w.context)["diagnostics"] as { work?: { not_checked?: number } } | undefined)?.work?.not_checked;
+	const after = (
+		toolDetails(w.context)["diagnostics"] as { work?: { not_checked?: number } } | undefined
+	)?.work?.not_checked;
 	expect(w.selectionNotChecked).toBe(0);
 	expect(after).toBeGreaterThanOrEqual(1);
 	expect(toolText(w.context)).toContain("not checked");

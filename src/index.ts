@@ -31,7 +31,8 @@ const SKILL_URL = new URL("../skills/jevstice/SKILL.md", import.meta.url);
 const bundledSkill = (): { description: string; content: string } => {
 	const text = readFileSync(SKILL_URL, "utf8");
 	const match = /^---\n([\s\S]*?)\n---\n/u.exec(text);
-	const description = /^description:\s*"?(.*?)"?\s*$/mu.exec(match?.[1] ?? "")?.[1] ?? "Jevstice diagnostic workflow";
+	const description =
+		/^description:\s*"?(.*?)"?\s*$/mu.exec(match?.[1] ?? "")?.[1] ?? "Jevstice diagnostic workflow";
 	return { description, content: match === null ? text : text.slice(match[0].length) };
 };
 
@@ -39,11 +40,22 @@ export default Plugin.define({
 	id: "jevstice",
 	async setup(ctx) {
 		const directory = ctx.location.directory;
-		const judgeOption = typeof ctx.options["judge"] === "string" ? ctx.options["judge"] : "typesafe";
-		const judge = judgeOption === "typesafe"
-			? createTypeSafeJudge({ resolveKey: memoizedApiKeyResolver(process.env), model: POLICY.defaultModel })
-			: createOpenCodeJudge(ctx.experimental.generate.decisions as unknown as GenerateDecisions, judgeOption);
-		const host = createOpenCodeHost(ctx, { codemode: ctx.options["codemode"] === true, sidebar: ctx.options["sidebar"] === true });
+		const judgeOption =
+			typeof ctx.options["judge"] === "string" ? ctx.options["judge"] : "typesafe";
+		const judge =
+			judgeOption === "typesafe"
+				? createTypeSafeJudge({
+						resolveKey: memoizedApiKeyResolver(process.env),
+						model: POLICY.defaultModel,
+					})
+				: createOpenCodeJudge(
+						ctx.experimental.generate.decisions as unknown as GenerateDecisions,
+						judgeOption,
+					);
+		const host = createOpenCodeHost(ctx, {
+			codemode: ctx.options["codemode"] === true,
+			sidebar: ctx.options["sidebar"] === true,
+		});
 		createJevController({
 			judge,
 			config: loadJevConfig({ cwd: directory }),

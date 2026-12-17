@@ -99,10 +99,10 @@ const ENGLISH: AntiSlopProtocol = {
 /** Documented language names, matched after trimming and lowercasing. */
 const LANGUAGE_NAMES: Record<string, "ru" | "en"> = {
 	russian: "ru",
-	"русский": "ru",
+	русский: "ru",
 	"русский язык": "ru",
 	english: "en",
-	"английский": "en",
+	английский: "en",
 	"английский язык": "en",
 };
 

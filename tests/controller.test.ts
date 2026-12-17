@@ -28,7 +28,6 @@ import {
 	type FakePi,
 } from "./helpers.js";
 
-
 function config(): JevConfig {
 	return DEFAULT_CONFIG;
 }
@@ -87,12 +86,20 @@ function consultParams(extra: Record<string, unknown> = {}): Record<string, unkn
 	};
 }
 
-async function triaged(pi: FakePi, ctx: unknown, request = "Report the coverage of the last run"): Promise<void> {
+async function triaged(
+	pi: FakePi,
+	ctx: unknown,
+	request = "Report the coverage of the last run",
+): Promise<void> {
 	const outcome = await pi.callTool("jev_triage", { request }, ctx);
 	if (toolFailed(outcome)) throw new Error(toolText(outcome));
 }
 
-async function planned(pi: FakePi, ctx: unknown, request = "Report the coverage of the last run"): Promise<void> {
+async function planned(
+	pi: FakePi,
+	ctx: unknown,
+	request = "Report the coverage of the last run",
+): Promise<void> {
 	await triaged(pi, ctx, request);
 	const requirements = await pi.callTool(
 		"jev_requirements",
@@ -120,19 +127,29 @@ async function planned(pi: FakePi, ctx: unknown, request = "Report the coverage 
 		{
 			phase: "detail",
 			plan: PLAN_ARTIFACT,
-			topic: { id: "collect", section: PLAN_BODY.trimEnd(), paths: ["src/a.ts"], requirement: request },
+			topic: {
+				id: "collect",
+				section: PLAN_BODY.trimEnd(),
+				paths: ["src/a.ts"],
+				requirement: request,
+			},
 			evidence: PLAN_EVIDENCE,
 		},
 		ctx,
 	);
 	if (toolFailed(detail)) throw new Error(toolText(detail));
-	const finalized = await pi.callTool("jev_plan_review", { phase: "finalize", plan: PLAN_ARTIFACT, evidence: PLAN_EVIDENCE }, ctx);
+	const finalized = await pi.callTool(
+		"jev_plan_review",
+		{ phase: "finalize", plan: PLAN_ARTIFACT, evidence: PLAN_EVIDENCE },
+		ctx,
+	);
 	if (toolFailed(finalized)) throw new Error(toolText(finalized));
 }
 
 function promptOf(results: readonly unknown[]): unknown[] {
 	const prompt = asRecord(results[0])?.["systemPrompt"];
-	if (!Array.isArray(prompt)) throw new Error("before_agent_start did not return an instruction bundle");
+	if (!Array.isArray(prompt))
+		throw new Error("before_agent_start did not return an instruction bundle");
 	return prompt;
 }
 
@@ -144,7 +161,7 @@ describe("T1 - the registered ordinary surface", () => {
 	test("all ordinary tools are registered with no judgement at registration", () => {
 		const { pi, calls } = controllerFor({});
 
-		expect([...pi.tools.keys()].sort()).toEqual(ORDINARY_TOOLS);
+		expect([...pi.tools.keys()].toSorted()).toEqual(ORDINARY_TOOLS);
 		expect(calls).toHaveLength(0);
 		expect(pi.messages).toHaveLength(0);
 	});
@@ -159,13 +176,14 @@ describe("T1 - the registered ordinary surface", () => {
 	});
 });
 
-describe("spawned sessions", () => {
-	const subCtx = (): unknown => fakeCtx({ sessionId: "session-2", agent: { kind: "sub", id: "0-Explore", name: "explore" } });
+const subCtx = (): unknown =>
+	fakeCtx({ sessionId: "session-2", agent: { kind: "sub", id: "0-Explore", name: "explore" } });
 
+describe("spawned sessions", () => {
 	test("the main session keeps every diagnostic tool", async () => {
 		const { pi } = controllerFor({});
 		await pi.emit("session_start", {}, fakeCtx());
-		expect([...pi.activeTools].sort()).toEqual(ORDINARY_TOOLS);
+		expect([...pi.activeTools].toSorted()).toEqual(ORDINARY_TOOLS);
 	});
 
 	test("a subagent session drops the diagnostic tools at session start", async () => {
@@ -176,7 +194,11 @@ describe("spawned sessions", () => {
 
 	test("a subagent session drops the diagnostic tools before the agent starts", async () => {
 		const { pi } = controllerFor({});
-		await pi.emit("before_agent_start", { reason: "prompt", systemPrompt: [], prompt: "collect the numbers" }, subCtx());
+		await pi.emit(
+			"before_agent_start",
+			{ reason: "prompt", systemPrompt: [], prompt: "collect the numbers" },
+			subCtx(),
+		);
 		expect(await until(() => pi.activeTools.length === 0)).toBe(true);
 	});
 });
@@ -191,7 +213,11 @@ describe("automatic triage", () => {
 	test("a judged request is triaged after the first turn when the agent did not triage it", async () => {
 		const { pi, calls } = controllerFor(TRIAGE_ANSWERS);
 		const ctx = fakeCtx();
-		await pi.emit("before_agent_start", { reason: "prompt", systemPrompt: [], prompt: PROMPT }, ctx);
+		await pi.emit(
+			"before_agent_start",
+			{ reason: "prompt", systemPrompt: [], prompt: PROMPT },
+			ctx,
+		);
 		expect(calls).toHaveLength(0);
 		await pi.emit("turn_end", {}, ctx);
 		expect(calls.length).toBeGreaterThan(0);
@@ -200,7 +226,11 @@ describe("automatic triage", () => {
 	test("a manual triage leaves nothing for the automatic one", async () => {
 		const { pi, calls } = controllerFor(TRIAGE_ANSWERS);
 		const ctx = fakeCtx();
-		await pi.emit("before_agent_start", { reason: "prompt", systemPrompt: [], prompt: PROMPT }, ctx);
+		await pi.emit(
+			"before_agent_start",
+			{ reason: "prompt", systemPrompt: [], prompt: PROMPT },
+			ctx,
+		);
 		await pi.callTool("jev_triage", { request: PROMPT }, ctx);
 		const afterManual = calls.length;
 		await pi.emit("turn_end", {}, ctx);
@@ -210,18 +240,34 @@ describe("automatic triage", () => {
 	test("a quiet request is never triaged", async () => {
 		const { pi, calls } = controllerFor(TRIAGE_ANSWERS);
 		const ctx = fakeCtx();
-		await pi.emit("before_agent_start", { reason: "prompt", systemPrompt: [], prompt: "read src/a.ts" }, ctx);
+		await pi.emit(
+			"before_agent_start",
+			{ reason: "prompt", systemPrompt: [], prompt: "read src/a.ts" },
+			ctx,
+		);
 		await pi.emit("turn_end", {}, ctx);
 		expect(calls).toHaveLength(0);
 	});
 
 	test("a subagent session is never triaged", async () => {
 		const { pi, calls } = controllerFor(TRIAGE_ANSWERS);
-		const ctx = fakeCtx({ sessionId: "session-2", agent: { kind: "sub", id: "0-Explore", name: "explore" } });
-		await pi.emit("before_agent_start", { reason: "prompt", systemPrompt: [], prompt: PROMPT }, ctx);
+		const ctx = fakeCtx({
+			sessionId: "session-2",
+			agent: { kind: "sub", id: "0-Explore", name: "explore" },
+		});
+		await pi.emit(
+			"before_agent_start",
+			{ reason: "prompt", systemPrompt: [], prompt: PROMPT },
+			ctx,
+		);
 		await pi.emit("turn_end", {}, ctx);
 		expect(calls).toHaveLength(0);
 	});
+});
+
+const ctxResolving = (model: unknown): unknown => ({
+	...(fakeCtx() as Record<string, unknown>),
+	models: { resolve: () => model },
 });
 
 describe("host judge model", () => {
@@ -233,14 +279,22 @@ describe("host judge model", () => {
 		const base = answeringJudge(TRIAGE_ANSWERS);
 		const bound = answeringJudge(TRIAGE_ANSWERS);
 		const pi = fakePi();
-		createJevController({ judge: base.judge, judgeForModel: () => bound.judge, config: config(), zod: fakeZod() }).register(pi.api);
+		createJevController({
+			judge: base.judge,
+			judgeForModel: () => bound.judge,
+			config: config(),
+			zod: fakeZod(),
+		}).register(pi.api);
 		return { pi, base: base.calls, bound: bound.calls };
 	};
-	const ctxResolving = (model: unknown): unknown => ({ ...(fakeCtx() as Record<string, unknown>), models: { resolve: () => model } });
 
 	test("the host judge role on the TypeSafe provider selects the model-bound judge", async () => {
 		const { pi, base, bound } = controllerWithModelJudge();
-		const outcome = await pi.callTool("jev_triage", { request: "Add a --dry-run flag" }, ctxResolving({ provider: "typesafe", id: "jev-1.14.0" }));
+		const outcome = await pi.callTool(
+			"jev_triage",
+			{ request: "Add a --dry-run flag" },
+			ctxResolving({ provider: "typesafe", id: "jev-1.14.0" }),
+		);
 		expect(toolFailed(outcome)).toBe(false);
 		expect(bound.length).toBeGreaterThan(0);
 		expect(base).toHaveLength(0);
@@ -248,33 +302,48 @@ describe("host judge model", () => {
 
 	test("any other resolved model keeps the shipped judge", async () => {
 		const { pi, base, bound } = controllerWithModelJudge();
-		await pi.callTool("jev_triage", { request: "Add a --dry-run flag" }, ctxResolving({ provider: "openai", id: "gpt-x" }));
+		await pi.callTool(
+			"jev_triage",
+			{ request: "Add a --dry-run flag" },
+			ctxResolving({ provider: "openai", id: "gpt-x" }),
+		);
 		expect(base.length).toBeGreaterThan(0);
 		expect(bound).toHaveLength(0);
 	});
 });
 
-describe("compact user presentation", () => {
-	const renderedText = (component: { render(width: number): readonly string[] } | undefined): string =>
-		component?.render(100).join("\n") ?? "";
-	const setup = () => {
-		const pi = fakePi();
-		const renderers = new Map<string, MessagePresentationRenderer>();
-		// The host injects Text; this seam exposes the exact text handed to it.
-		pi.api.pi = { Text: function (text = "") {
+const renderedText = (
+	component: { render(width: number): readonly string[] } | undefined,
+): string => component?.render(100).join("\n") ?? "";
+const setup = () => {
+	const pi = fakePi();
+	const renderers = new Map<string, MessagePresentationRenderer>();
+	// The host injects Text; this seam exposes the exact text handed to it.
+	pi.api.pi = {
+		Text: function (text = "") {
 			return { render: () => [text], invalidate: () => {} };
-		} as unknown as NonNullable<typeof pi.api.pi>["Text"] };
-		pi.api.registerMessageRenderer = (name, renderer) => { renderers.set(name, renderer); };
-		createJevController({ judge: answeringJudge({}).judge, config: config(), zod: fakeZod() }).register(pi.api);
-		return { pi, renderers };
+		} as unknown as NonNullable<typeof pi.api.pi>["Text"],
 	};
+	pi.api.registerMessageRenderer = (name, renderer) => {
+		renderers.set(name, renderer);
+	};
+	createJevController({
+		judge: answeringJudge({}).judge,
+		config: config(),
+		zod: fakeZod(),
+	}).register(pi.api);
+	return { pi, renderers };
+};
 
+describe("compact user presentation", () => {
 	test("every tool hides arguments and full diagnostics without changing model content", async () => {
 		const { pi } = setup();
 		const result = await pi.callTool("jev_context", { action: "list" }, fakeCtx());
 		for (const tool of pi.tools.values()) {
 			expect(tool.mergeCallAndResult).toBe(true);
-			const call = renderedText(tool.renderCall?.({ artifact: "PRIVATE LONG INPUT" }, { expanded: false }));
+			const call = renderedText(
+				tool.renderCall?.({ artifact: "PRIVATE LONG INPUT" }, { expanded: false }),
+			);
 			expect(call).not.toContain("PRIVATE");
 			expect(call.length).toBeLessThan(80);
 			const short = renderedText(tool.renderResult?.(result, { expanded: false }));
@@ -304,7 +373,11 @@ describe("compact user presentation", () => {
 			expect(renderedText(render(result, { expanded: false }))).toContain(label);
 			expect(renderedText(render(result, { expanded: true }))).toBe("FULL DIAGNOSTIC");
 			const longText = "FULL DIAGNOSTIC\n".repeat(400);
-			expect(renderedText(render({ ...result, content: [{ type: "text", text: longText }] }, { expanded: true }))).toBe(longText);
+			expect(
+				renderedText(
+					render({ ...result, content: [{ type: "text", text: longText }] }, { expanded: true }),
+				),
+			).toBe(longText);
 		}
 	});
 
@@ -324,7 +397,9 @@ describe("compact user presentation", () => {
 		expect(content).toContain("Passed action checks do not prove");
 		const ownerMessage = { role: "custom", ...status };
 		const userMessage = { role: "user", content: "Continue the work" };
-		expect(await pi.emit("context", { messages: [ownerMessage, userMessage] }, ctx)).toEqual([{ messages: [userMessage] }]);
+		expect(await pi.emit("context", { messages: [ownerMessage, userMessage] }, ctx)).toEqual([
+			{ messages: [userMessage] },
+		]);
 		pi.callCommand("jev", "off", fakeCtx());
 		expect(lastMessage(pi, "jev.mode")).toContain("supervisor safety limits");
 		const mode = pi.messages.filter(message => message.customType === "jev.mode").at(-1)!;
@@ -337,9 +412,19 @@ describe("T2 - read-only work spends no judgment", () => {
 		const { pi, calls } = controllerFor({});
 		const ctx = fakeCtx();
 
-		expect(blockReason(await pi.emit("tool_call", toolCallEvent("web_search", { query: "release date" }), ctx))).toBeUndefined();
-		expect(blockReason(await pi.emit("tool_call", toolCallEvent("read", { path: "src/a.ts" }), ctx))).toBeUndefined();
-		await pi.emit("tool_result", toolResultEvent("web_search", { query: "release date" }, "results"), ctx);
+		expect(
+			blockReason(
+				await pi.emit("tool_call", toolCallEvent("web_search", { query: "release date" }), ctx),
+			),
+		).toBeUndefined();
+		expect(
+			blockReason(await pi.emit("tool_call", toolCallEvent("read", { path: "src/a.ts" }), ctx)),
+		).toBeUndefined();
+		await pi.emit(
+			"tool_result",
+			toolResultEvent("web_search", { query: "release date" }, "results"),
+			ctx,
+		);
 		await pi.emit("tool_result", toolResultEvent("read", { path: "src/a.ts" }, "contents"), ctx);
 
 		expect(calls).toHaveLength(0);
@@ -354,6 +439,8 @@ describe("T2 - read-only work spends no judgment", () => {
 	});
 });
 
+const slow: Judge = () => new Promise<never>(() => {});
+
 describe("diagnostic-only boundary: tool_call holds no ordinary work", () => {
 	test.each([
 		["write", { path: "src/report.ts", content: "report" }],
@@ -367,19 +454,22 @@ describe("diagnostic-only boundary: tool_call holds no ordinary work", () => {
 		const { pi, calls } = controllerFor({});
 		const ctx = fakeCtx();
 
-		expect(blockReason(await pi.emit("tool_call", toolCallEvent(tool, input), ctx))).toBeUndefined();
+		expect(
+			blockReason(await pi.emit("tool_call", toolCallEvent(tool, input), ctx)),
+		).toBeUndefined();
 		expect(calls).toHaveLength(0);
 	});
 
 	test("an ordinary consequential call does not wait for a judge", async () => {
-		const slow: Judge = () => new Promise<never>(() => {});
 		const pi = fakePi();
 		createJevController({ judge: slow, config: config(), zod: fakeZod() }).register(pi.api);
 
 		let admission: unknown[] | undefined;
-		void pi.emit("tool_call", toolCallEvent("write", { path: "src/a.ts", content: "x" }), fakeCtx()).then(result => {
-			admission = result;
-		});
+		void pi
+			.emit("tool_call", toolCallEvent("write", { path: "src/a.ts", content: "x" }), fakeCtx())
+			.then(result => {
+				admission = result;
+			});
 		const checkpoint = Promise.withResolvers<void>();
 		setImmediate(checkpoint.resolve);
 		await checkpoint.promise;
@@ -396,7 +486,9 @@ describe("diagnostic-only boundary: tool_call holds no ordinary work", () => {
 		const outdated = answeringJudge({ action: { label: "off_course", confidence: 0.95 } });
 		const pi = fakePi();
 		const historical: unknown[] = [];
-		pi.api.appendEntry = (name, data) => { if (name === "jev.historical-diagnostic") historical.push(data); };
+		pi.api.appendEntry = (name, data) => {
+			if (name === "jev.historical-diagnostic") historical.push(data);
+		};
 		const delayed = { started: false };
 		const judge: Judge = async (material, questions) => {
 			if (questions[0]?.name !== "action" || delayed.started) {
@@ -409,9 +501,17 @@ describe("diagnostic-only boundary: tool_call holds no ordinary work", () => {
 		};
 		createJevController({ judge, config: config(), zod: fakeZod() }).register(pi.api);
 		await planned(pi, ctx);
-		await pi.emit("tool_result", toolResultEvent("write", { path: "src/a.ts", content: "first" }, "Wrote first revision"), ctx);
+		await pi.emit(
+			"tool_result",
+			toolResultEvent("write", { path: "src/a.ts", content: "first" }, "Wrote first revision"),
+			ctx,
+		);
 		await entered.promise;
-		await pi.emit("tool_result", toolResultEvent("write", { path: "src/a.ts", content: "second" }, "Wrote second revision"), ctx);
+		await pi.emit(
+			"tool_result",
+			toolResultEvent("write", { path: "src/a.ts", content: "second" }, "Wrote second revision"),
+			ctx,
+		);
 		release.resolve();
 		expect(await until(() => historical.length > 0, 200)).toBe(true);
 		const context = toolDetails(await pi.callTool("jev_context", { action: "list" }, ctx));
@@ -426,7 +526,11 @@ describe("diagnostic-only boundary: tool_call holds no ordinary work", () => {
 		const advisory = await pi.callTool("jev_consult", consultParams(), ctx);
 		expect(toolDetails(advisory)["approved"]).not.toBe(true);
 
-		expect(blockReason(await pi.emit("tool_call", toolCallEvent("write", { path: "src/a.ts", content: "x" }), ctx))).toBeUndefined();
+		expect(
+			blockReason(
+				await pi.emit("tool_call", toolCallEvent("write", { path: "src/a.ts", content: "x" }), ctx),
+			),
+		).toBeUndefined();
 		expect(stopDecision(await pi.emit("session_stop", stopEvent(), ctx))).toBeUndefined();
 	});
 
@@ -450,13 +554,23 @@ describe("diagnostic-only boundary: tool_call holds no ordinary work", () => {
 		);
 
 		expect(toolDetails(checked)["approved"]).toBe(false);
-		expect(calls.some(call => call.questions.some(question => question.name === "course"))).toBe(true);
+		expect(calls.some(call => call.questions.some(question => question.name === "course"))).toBe(
+			true,
+		);
 		const finding = asRecord(toolDetails(checked)["hold"]);
 		expect(typeof finding?.["id"]).toBe("string");
 		expect(pi.commands.has("jev-continue")).toBe(false);
 
 		// The plan already passed, so the failed check is diagnostic only: no override releases work.
-		expect(blockReason(await pi.emit("tool_call", toolCallEvent("write", { path: "src/report.ts", content: "report" }), ctx))).toBeUndefined();
+		expect(
+			blockReason(
+				await pi.emit(
+					"tool_call",
+					toolCallEvent("write", { path: "src/report.ts", content: "report" }),
+					ctx,
+				),
+			),
+		).toBeUndefined();
 		expect(stopDecision(await pi.emit("session_stop", stopEvent(), ctx))).toBeUndefined();
 	});
 });
@@ -466,7 +580,11 @@ describe("startup guidance and authentic owner capture", () => {
 		const { pi } = controllerFor({});
 		const ctx = fakeCtx();
 
-		const event = { reason: "prompt", prompt: "Implement a coverage dashboard", systemPrompt: ["Host policy"] };
+		const event = {
+			reason: "prompt",
+			prompt: "Implement a coverage dashboard",
+			systemPrompt: ["Host policy"],
+		};
 		const prompt = promptOf(await pi.emit("before_agent_start", event, ctx));
 
 		expect(prompt).toContain("Host policy");
@@ -485,16 +603,26 @@ describe("startup guidance and authentic owner capture", () => {
 	test("a Jev command result does not move the project revision, but shell effects alongside it do", async () => {
 		const { pi } = controllerFor({});
 		const ctx = fakeCtx();
-		const dispatch = { tool: "jev_acceptance", mode: "execute", exitCode: 0, args: { aspect: "outcome" }, inner: {} };
-		const command = "jev_acceptance -j '{\"aspect\":\"outcome\"}'";
+		const dispatch = {
+			tool: "jev_acceptance",
+			mode: "execute",
+			exitCode: 0,
+			args: { aspect: "outcome" },
+			inner: {},
+		};
+		const command = 'jev_acceptance -j \'{"aspect":"outcome"}\'';
 		const result = (shell: string) => ({
-			...toolResultEvent("bash", { command: shell }, "Jev outcome") as object,
+			...(toolResultEvent("bash", { command: shell }, "Jev outcome") as object),
 			details: { toolCommands: [dispatch] },
 		});
 		await pi.emit("tool_result", result(command), ctx);
-		expect(toolDetails(await pi.callTool("jev_context", { action: "list" }, ctx))["revision"]).toBe(0);
+		expect(toolDetails(await pi.callTool("jev_context", { action: "list" }, ctx))["revision"]).toBe(
+			0,
+		);
 		await pi.emit("tool_result", result(`${command} > report.txt`), ctx);
-		expect(toolDetails(await pi.callTool("jev_context", { action: "list" }, ctx))["revision"]).toBe(1);
+		expect(toolDetails(await pi.callTool("jev_context", { action: "list" }, ctx))["revision"]).toBe(
+			1,
+		);
 	});
 
 	test("the native print prompt is archived once and revives add nothing", async () => {
@@ -502,9 +630,18 @@ describe("startup guidance and authentic owner capture", () => {
 		try {
 			const archive = createContextArchive(cwd);
 			const pi = fakePi();
-			createJevController({ judge: answeringJudge({}).judge, config: config(), zod: fakeZod(), context: archive }).register(pi.api);
+			createJevController({
+				judge: answeringJudge({}).judge,
+				config: config(),
+				zod: fakeZod(),
+				context: archive,
+			}).register(pi.api);
 			const ctx = fakeCtx({ artifactsDir: cwd });
-			const event = { reason: "prompt", prompt: "Inspect the parser without changing it.", systemPrompt: ["Host policy"] };
+			const event = {
+				reason: "prompt",
+				prompt: "Inspect the parser without changing it.",
+				systemPrompt: ["Host policy"],
+			};
 
 			await pi.emit("before_agent_start", event, ctx);
 			await pi.emit("before_agent_start", event, ctx);
@@ -525,7 +662,12 @@ describe("startup guidance and authentic owner capture", () => {
 		try {
 			const archive = createContextArchive(cwd);
 			const pi = fakePi();
-			createJevController({ judge: answeringJudge({}).judge, config: config(), zod: fakeZod(), context: archive }).register(pi.api);
+			createJevController({
+				judge: answeringJudge({}).judge,
+				config: config(),
+				zod: fakeZod(),
+				context: archive,
+			}).register(pi.api);
 			const ctx = fakeCtx({ artifactsDir: cwd });
 
 			await pi.emit("input", { source: "interactive", text: "  Build the report  " }, ctx);
@@ -534,7 +676,10 @@ describe("startup guidance and authentic owner capture", () => {
 
 			const sources = archive.list();
 			// The archive keeps the exact authentic bytes; trimming is only semantic in-memory history.
-			expect(sources.map(source => source.content)).toEqual(["  Build the report  ", "Also keep the old format"]);
+			expect(sources.map(source => source.content)).toEqual([
+				"  Build the report  ",
+				"Also keep the old format",
+			]);
 			expect(sources.map(source => source.origin)).toEqual(["interactive", "rpc"]);
 			expect(sources.map(source => source.sequence)).toEqual([1, 2]);
 		} finally {
@@ -547,7 +692,12 @@ describe("startup guidance and authentic owner capture", () => {
 		try {
 			const archive = createContextArchive(cwd);
 			const pi = fakePi();
-			createJevController({ judge: answeringJudge({ consult: { probability: 0.9 } }).judge, config: config(), zod: fakeZod(), context: archive }).register(pi.api);
+			createJevController({
+				judge: answeringJudge({ consult: { probability: 0.9 } }).judge,
+				config: config(),
+				zod: fakeZod(),
+				context: archive,
+			}).register(pi.api);
 			const ctx = fakeCtx({ artifactsDir: cwd });
 
 			await pi.emit("input", { source: "interactive", text: "аппрув" }, ctx);
@@ -555,7 +705,15 @@ describe("startup guidance and authentic owner capture", () => {
 			expect(archive.list().map(source => source.content)).toEqual(["аппрув"]);
 			expect(pi.messages.some(message => message.customType === "jev.owner_approval")).toBe(false);
 			expect(pi.commands.has("jev-continue")).toBe(false);
-			expect(blockReason(await pi.emit("tool_call", toolCallEvent("write", { path: "src/a.ts", content: "x" }), ctx))).toBeUndefined();
+			expect(
+				blockReason(
+					await pi.emit(
+						"tool_call",
+						toolCallEvent("write", { path: "src/a.ts", content: "x" }),
+						ctx,
+					),
+				),
+			).toBeUndefined();
 			expect(toolFailed(await pi.callTool("jev_consult", consultParams(), ctx))).toBe(false);
 		} finally {
 			await rm(cwd, { recursive: true, force: true });
@@ -575,7 +733,12 @@ describe("source archive integrity and exact authentication", () => {
 				content: "Repair with the recorded token sk-live-secret.",
 			});
 			const pi = fakePi();
-			createJevController({ judge: answeringJudge({}).judge, config: config(), zod: fakeZod(), context: archive }).register(pi.api);
+			createJevController({
+				judge: answeringJudge({}).judge,
+				config: config(),
+				zod: fakeZod(),
+				context: archive,
+			}).register(pi.api);
 			const ctx = fakeCtx();
 
 			const listed = await pi.callTool("jev_context", { action: "list" }, ctx);
@@ -598,12 +761,29 @@ describe("source archive integrity and exact authentication", () => {
 		const cwd = await fakeArtifacts({});
 		try {
 			const archive = createContextArchive(cwd);
-			const source = archive.put({ kind: "owner", sessionId: "session-1", origin: "interactive", content: "Repair the recorded coverage report." });
+			const source = archive.put({
+				kind: "owner",
+				sessionId: "session-1",
+				origin: "interactive",
+				content: "Repair the recorded coverage report.",
+			});
 			const pi = fakePi();
-			createJevController({ judge: answeringJudge({}).judge, config: config(), zod: fakeZod(), context: archive }).register(pi.api);
-			await writeFile(join(cwd, ".opencode", "jev", "context", `${"0".repeat(64)}.json`), "{invalid");
+			createJevController({
+				judge: answeringJudge({}).judge,
+				config: config(),
+				zod: fakeZod(),
+				context: archive,
+			}).register(pi.api);
+			await writeFile(
+				join(cwd, ".opencode", "jev", "context", `${"0".repeat(64)}.json`),
+				"{invalid",
+			);
 
-			const result = await pi.callTool("jev_context", { action: "read", sourceId: source.id }, fakeCtx());
+			const result = await pi.callTool(
+				"jev_context",
+				{ action: "read", sourceId: source.id },
+				fakeCtx(),
+			);
 
 			expect(toolFailed(result)).toBe(false);
 			expect(asRecord(toolDetails(result)["source"])?.["content"]).toBe(source.content);
@@ -616,18 +796,37 @@ describe("source archive integrity and exact authentication", () => {
 		const cwd = await fakeArtifacts({});
 		try {
 			const archive = createContextArchive(cwd);
-			const owner = archive.put({ kind: "owner", sessionId: "session-1", origin: "interactive", content: "Repair the recorded coverage report." });
-			await writeFile(join(cwd, ".opencode", "jev", "context", `${"0".repeat(64)}.json`), "{invalid");
+			const owner = archive.put({
+				kind: "owner",
+				sessionId: "session-1",
+				origin: "interactive",
+				content: "Repair the recorded coverage report.",
+			});
+			await writeFile(
+				join(cwd, ".opencode", "jev", "context", `${"0".repeat(64)}.json`),
+				"{invalid",
+			);
 			const fake = answeringJudge({ consult: { probability: 0.9 } });
 			const pi = fakePi();
-			createJevController({ judge: fake.judge, config: config(), zod: fakeZod(), context: archive }).register(pi.api);
-			const result = await pi.callTool("jev_consult", consultParams({
-				evidence: [{ kind: "user", sourceId: owner.id, quote: owner.content }],
-			}), fakeCtx());
+			createJevController({
+				judge: fake.judge,
+				config: config(),
+				zod: fakeZod(),
+				context: archive,
+			}).register(pi.api);
+			const result = await pi.callTool(
+				"jev_consult",
+				consultParams({
+					evidence: [{ kind: "user", sourceId: owner.id, quote: owner.content }],
+				}),
+				fakeCtx(),
+			);
 			expect(toolFailed(result)).toBe(false);
 			expect(fake.calls).toHaveLength(1);
 			expect(toolDetails(result)["contextProblems"]).toEqual([expect.stringContaining("archive")]);
-			const selected = asRecord(asRecord(fake.calls[0]?.state)?.["trustedContext"])?.["selectedSources"];
+			const selected = asRecord(asRecord(fake.calls[0]?.state)?.["trustedContext"])?.[
+				"selectedSources"
+			];
 			expect(selected).toEqual([expect.objectContaining({ id: owner.id, content: owner.content })]);
 		} finally {
 			await rm(cwd, { recursive: true, force: true });
@@ -653,14 +852,21 @@ describe("source archive integrity and exact authentication", () => {
 			const { pi, calls } = (() => {
 				const fake = answeringJudge({ consult: { probability: 0.9 } });
 				const host = fakePi();
-				createJevController({ judge: fake.judge, config: config(), zod: fakeZod(), context: archive }).register(host.api);
+				createJevController({
+					judge: fake.judge,
+					config: config(),
+					zod: fakeZod(),
+					context: archive,
+				}).register(host.api);
 				return { pi: host, calls: fake.calls };
 			})();
 			const ctx = fakeCtx();
 
 			const absent = await pi.callTool(
 				"jev_consult",
-				consultParams({ evidence: [{ kind: "user", sourceId: owner.id, quote: "not in the recorded message" }] }),
+				consultParams({
+					evidence: [{ kind: "user", sourceId: owner.id, quote: "not in the recorded message" }],
+				}),
 				ctx,
 			);
 			expect(toolFailed(absent)).toBe(true);
@@ -669,7 +875,15 @@ describe("source archive integrity and exact authentication", () => {
 
 			const notOwner = await pi.callTool(
 				"jev_consult",
-				consultParams({ evidence: [{ kind: "user", sourceId: plan.id, quote: "The coverage report records the completed run." }] }),
+				consultParams({
+					evidence: [
+						{
+							kind: "user",
+							sourceId: plan.id,
+							quote: "The coverage report records the completed run.",
+						},
+					],
+				}),
 				ctx,
 			);
 			expect(toolFailed(notOwner)).toBe(true);
@@ -678,7 +892,11 @@ describe("source archive integrity and exact authentication", () => {
 
 			const accepted = await pi.callTool(
 				"jev_consult",
-				consultParams({ evidence: [{ kind: "user", sourceId: owner.id, quote: "Repair the recorded coverage report." }] }),
+				consultParams({
+					evidence: [
+						{ kind: "user", sourceId: owner.id, quote: "Repair the recorded coverage report." },
+					],
+				}),
 				ctx,
 			);
 			expect(toolFailed(accepted)).toBe(false);
@@ -719,7 +937,11 @@ describe("owner-controlled session mode", () => {
 	test("off skips checks and judgments but never holds work", async () => {
 		const { pi, calls } = controllerFor({ needs_development: NEEDS_DEVELOPMENT });
 		const ctx = { ...asRecord(fakeCtx()), isIdle: () => false };
-		const injected = await pi.emit("before_agent_start", { prompt: "Implement the report", systemPrompt: ["Host policy"] }, ctx);
+		const injected = await pi.emit(
+			"before_agent_start",
+			{ prompt: "Implement the report", systemPrompt: ["Host policy"] },
+			ctx,
+		);
 		expect(promptOf(injected)).toHaveLength(2);
 
 		pi.callCommand("jev", "off", ctx);
@@ -727,16 +949,38 @@ describe("owner-controlled session mode", () => {
 		const skipped = await pi.callTool("jev_triage", { request: "Implement another report" }, ctx);
 		expect(toolDetails(skipped)["enabled"]).toBe(false);
 		expect(toolDetails(skipped)["skipped"]).toBe(true);
-		expect(blockReason(await pi.emit("tool_call", toolCallEvent("write", { path: "src/report.ts", content: "report" }), ctx))).toBeUndefined();
+		expect(
+			blockReason(
+				await pi.emit(
+					"tool_call",
+					toolCallEvent("write", { path: "src/report.ts", content: "report" }),
+					ctx,
+				),
+			),
+		).toBeUndefined();
 		expect(stopDecision(await pi.emit("session_stop", stopEvent(), ctx))).toBeUndefined();
 		expect(calls).toHaveLength(0);
 
 		const announcement = pi.messages.find(message => message.customType === "jev.mode")!;
 		expect(announcement.deliverAs).toBe("nextTurn");
-		expect(await pi.emit("context", { messages: [{ ...announcement, role: "custom" }] }, ctx)).toEqual([{
-			messages: [expect.objectContaining({ customType: "jev.mode-advisory", display: false, content: expect.stringContaining("checks off") })],
-		}]);
-		const offPrompt = await pi.emit("before_agent_start", { reason: "prompt", prompt: "Urgent work", systemPrompt: ["Host policy"] }, ctx);
+		expect(
+			await pi.emit("context", { messages: [{ ...announcement, role: "custom" }] }, ctx),
+		).toEqual([
+			{
+				messages: [
+					expect.objectContaining({
+						customType: "jev.mode-advisory",
+						display: false,
+						content: expect.stringContaining("checks off"),
+					}),
+				],
+			},
+		]);
+		const offPrompt = await pi.emit(
+			"before_agent_start",
+			{ reason: "prompt", prompt: "Urgent work", systemPrompt: ["Host policy"] },
+			ctx,
+		);
 		expect(promptOf(offPrompt)).toEqual(["Host policy"]);
 	});
 
@@ -747,14 +991,22 @@ describe("owner-controlled session mode", () => {
 
 		pi.callCommand("jev", "off", first);
 
-		const secondTriage = await pi.callTool("jev_triage", { request: "Report the coverage", }, second);
+		const secondTriage = await pi.callTool(
+			"jev_triage",
+			{ request: "Report the coverage" },
+			second,
+		);
 		expect(toolDetails(secondTriage)["enabled"]).not.toBe(false);
 		expect(toolFailed(secondTriage)).toBe(false);
 		const firstTriage = await pi.callTool("jev_triage", { request: "Report the coverage" }, first);
 		expect(toolDetails(firstTriage)["enabled"]).toBe(false);
 
 		pi.callCommand("jev", "on", first);
-		const onPrompt = await pi.emit("before_agent_start", { prompt: "Report the coverage", systemPrompt: ["Host policy"] }, first);
+		const onPrompt = await pi.emit(
+			"before_agent_start",
+			{ prompt: "Report the coverage", systemPrompt: ["Host policy"] },
+			first,
+		);
 		expect(promptOf(onPrompt).join("\n")).toContain("jev_requirements");
 		pi.callCommand("jev", "on", first);
 		expect(lastMessage(pi, "jev.mode")).toMatch(/on/i);
@@ -792,7 +1044,9 @@ describe("owner-controlled session mode", () => {
 
 		const result = await pending;
 		expect(
-			toolDetails(result)["kind"] === "stale" || toolDetails(result)["enabled"] === false || /stale|discard/i.test(toolText(result)),
+			toolDetails(result)["kind"] === "stale" ||
+				toolDetails(result)["enabled"] === false ||
+				/stale|discard/i.test(toolText(result)),
 		).toBe(true);
 		const listed = await pi.callTool("jev_context", { action: "list" }, ctx);
 		expect(toolDetails(listed)["hold"]).toBeUndefined();
@@ -838,7 +1092,11 @@ describe("request and revision invalidation", () => {
 		const pending = pi.callTool("jev_consult", consultParams(), ctx);
 		await entered.promise;
 
-		await pi.emit("tool_result", toolResultEvent("write", { path: "src/a.ts" }, "Successfully wrote 4 bytes"), ctx);
+		await pi.emit(
+			"tool_result",
+			toolResultEvent("write", { path: "src/a.ts" }, "Successfully wrote 4 bytes"),
+			ctx,
+		);
 		release.resolve();
 
 		const result = await pending;
@@ -853,18 +1111,32 @@ test("a finalized plan retains the exact approved requirements result", async ()
 	const { pi } = controllerFor({ needs_development: NEEDS_DEVELOPMENT, ...PLAN_APPROVED });
 	await planned(pi, ctx);
 	const summary = toolDetails(await pi.callTool("jev_context", { action: "list" }, ctx));
-	const results = summary["results"] as Array<{ id: string; tool: string; prior: string[]; applicability: string }>;
+	const results = summary["results"] as Array<{
+		id: string;
+		tool: string;
+		prior: string[];
+		applicability: string;
+	}>;
 	const req = results.find(row => row.tool === "jev_requirements");
 	const final = results.find(row => row.tool === "jev_plan_review");
 	if (!req || !final) throw new Error("Expected recorded requirements and finalized plan.");
 	expect(req.applicability).toBe("current");
 	expect(final.prior).toEqual([req.id]);
-	const inspect = () => pi.callTool("jev_context", { action: "result", sourceId: final.id }, ctx).then(toolDetails);
-	expect((await inspect())["result"]).toMatchObject({ input: { phase: "finalize", plan: PLAN_ARTIFACT }, prior: [req.id] });
+	const inspect = () =>
+		pi.callTool("jev_context", { action: "result", sourceId: final.id }, ctx).then(toolDetails);
+	expect((await inspect())["result"]).toMatchObject({
+		input: { phase: "finalize", plan: PLAN_ARTIFACT },
+		prior: [req.id],
+	});
 	await writeFile(join(dir, "local", "x-plan.md"), `${PLAN_BODY}\nUnreviewed edit.\n`);
 	expect((await inspect())["result"]).toMatchObject({ applicability: "historical" });
 	pi.callCommand("jev-status", "", ctx);
-	expect(await until(() => lastMessage(pi, "jev.status")?.includes(`historical, ${final.id}`) === true, 500)).toBe(true);
+	expect(
+		await until(
+			() => lastMessage(pi, "jev.status")?.includes(`historical, ${final.id}`) === true,
+			500,
+		),
+	).toBe(true);
 });
 
 describe("automatic action diagnostics", () => {
@@ -874,17 +1146,29 @@ describe("automatic action diagnostics", () => {
 		await planned(pi, ctx);
 		const before = calls.length;
 
-		await pi.emit("tool_result", toolResultEvent("write", { path: "src/a.ts" }, "Successfully wrote 4 bytes"), ctx);
+		await pi.emit(
+			"tool_result",
+			toolResultEvent("write", { path: "src/a.ts" }, "Successfully wrote 4 bytes"),
+			ctx,
+		);
 
 		expect(await until(() => calls.length > before, 1000)).toBe(true);
-		expect(blockReason(await pi.emit("tool_call", toolCallEvent("write", { path: "src/b.ts", content: "x" }), ctx))).toBeUndefined();
+		expect(
+			blockReason(
+				await pi.emit("tool_call", toolCallEvent("write", { path: "src/b.ts", content: "x" }), ctx),
+			),
+		).toBeUndefined();
 		expect(stopDecision(await pi.emit("session_stop", stopEvent(), ctx))).toBeUndefined();
 	});
 
 	test("without an approved plan a recorded action is unchecked, not judged", async () => {
 		const { pi, calls } = controllerFor({});
 
-		await pi.emit("tool_result", toolResultEvent("write", { path: "src/a.ts" }, "Successfully wrote 4 bytes"), fakeCtx());
+		await pi.emit(
+			"tool_result",
+			toolResultEvent("write", { path: "src/a.ts" }, "Successfully wrote 4 bytes"),
+			fakeCtx(),
+		);
 
 		expect(calls).toHaveLength(0);
 	});
@@ -906,14 +1190,20 @@ describe("automatic action diagnostics", () => {
 		const ctx = fakeCtx({ artifactsDir: await fakeArtifacts({ "x-plan.md": PLAN_BODY }) });
 		await planned(pi, ctx);
 		holdAutomatic = true;
-		await pi.emit("tool_result", toolResultEvent("write", { path: "src/a.ts" }, "Successfully wrote 4 bytes"), ctx);
+		await pi.emit(
+			"tool_result",
+			toolResultEvent("write", { path: "src/a.ts" }, "Successfully wrote 4 bytes"),
+			ctx,
+		);
 		await entered.promise;
 
 		let admission: unknown[] | undefined;
 		let stop: unknown[] | undefined;
-		void pi.emit("tool_call", toolCallEvent("write", { path: "src/b.ts", content: "x" }), ctx).then(result => {
-			admission = result;
-		});
+		void pi
+			.emit("tool_call", toolCallEvent("write", { path: "src/b.ts", content: "x" }), ctx)
+			.then(result => {
+				admission = result;
+			});
 		void pi.emit("session_stop", stopEvent(), ctx).then(result => {
 			stop = result;
 		});
@@ -948,7 +1238,9 @@ describe("session switch carries no execution authority", () => {
 		const host = switchableCtx({ artifactsDir: cwd, sessionId: "session-1" });
 		const { pi } = controllerFor({ needs_development: NEEDS_DEVELOPMENT, ...PLAN_APPROVED });
 		await triaged(pi, host.ctx, "Build the report");
-		expect(toolText(await pi.callTool("jev_context", { action: "list" }, host.ctx))).toContain("Build the report");
+		expect(toolText(await pi.callTool("jev_context", { action: "list" }, host.ctx))).toContain(
+			"Build the report",
+		);
 
 		await pi.emit("session_before_switch", { reason: "new" }, host.ctx);
 		host.switchTo({ sessionId: "session-2", artifactsDir: cwd });
@@ -957,7 +1249,15 @@ describe("session switch carries no execution authority", () => {
 		const listed = await pi.callTool("jev_context", { action: "list" }, host.ctx);
 		expect(toolText(listed)).toContain("not registered");
 		expect(toolDetails(listed)["hold"]).toBeUndefined();
-		expect(blockReason(await pi.emit("tool_call", toolCallEvent("write", { path: "src/a.ts", content: "x" }), host.ctx))).toBeUndefined();
+		expect(
+			blockReason(
+				await pi.emit(
+					"tool_call",
+					toolCallEvent("write", { path: "src/a.ts", content: "x" }),
+					host.ctx,
+				),
+			),
+		).toBeUndefined();
 	});
 });
 
@@ -965,13 +1265,18 @@ test("repeating an inconclusive score preserves its candidate and never creates 
 	const { pi, calls } = controllerFor({ consult: { score: 0.8, confidence: 0.51 } });
 	const ctx = fakeCtx();
 	const params = {
-		mode: "score", question: "Can the report be released based on its assertions?", context: "The test run lacks coverage evidence.",
+		mode: "score",
+		question: "Can the report be released based on its assertions?",
+		context: "The test run lacks coverage evidence.",
 		criteria: ["Keep the decision open", "Use the report with a caveat"],
 	};
 	const first = toolDetails(await pi.callTool("jev_consult", params, ctx));
 	const repeated = toolDetails(await pi.callTool("jev_consult", params, ctx));
 	expect(repeated).toMatchObject({
-		resultId: first["resultId"], replayed: true, kind: "unclear", nearestLevel: 1,
+		resultId: first["resultId"],
+		replayed: true,
+		kind: "unclear",
+		nearestLevel: 1,
 		candidate: { level: 1, status: "unconfirmed" },
 	});
 	expect(repeated["level"]).toBeUndefined();
@@ -979,7 +1284,11 @@ test("repeating an inconclusive score preserves its candidate and never creates 
 });
 
 test("a consultation cannot replay after the bound plan artifact is overwritten", async () => {
-	const { pi, calls } = controllerFor({ needs_development: NEEDS_DEVELOPMENT, ...PLAN_APPROVED, consult: { probability: 0.94 } });
+	const { pi, calls } = controllerFor({
+		needs_development: NEEDS_DEVELOPMENT,
+		...PLAN_APPROVED,
+		consult: { probability: 0.94 },
+	});
 	const cwd = await fakeArtifacts({ "x-plan.md": PLAN_BODY });
 	const ctx = fakeCtx({ artifactsDir: cwd });
 	try {
@@ -1047,7 +1356,8 @@ describe("automatic evidence-based acceptance", () => {
 		const judge: Judge = async (material, questions) => {
 			if (asRecord(material)?.["check"] === "plan_task") await pending.promise;
 			return answeringJudge({
-				needs_development: NEEDS_DEVELOPMENT, ...PLAN_APPROVED,
+				needs_development: NEEDS_DEVELOPMENT,
+				...PLAN_APPROVED,
 				task_definition: { label: "checkable" },
 				task_review: { label: "observed" },
 				task_basis: { label: "evidence_3" },
@@ -1067,9 +1377,32 @@ describe("automatic evidence-based acceptance", () => {
 		const ctx = fakeCtx({ artifactsDir: cwd });
 		try {
 			await planned(pi, ctx);
-			await pi.emit("tool_result", toolResultEvent("write", { path: "src/a.ts", content: "export const coverage = 100;" }, "Wrote src/a.ts"), ctx);
-			await pi.emit("tool_result", toolResultEvent("edit", { input: "*** Begin Patch\n[src/extra.ts#A1B2]\nPUT >1:\n+export const extra = true;\n*** End Patch" }, "Edited src/extra.ts"), ctx);
-			await pi.emit("tool_result", toolResultEvent("bash", { command: "bun test" }, "1 pass, 0 fail: report records coverage"), ctx);
+			await pi.emit(
+				"tool_result",
+				toolResultEvent(
+					"write",
+					{ path: "src/a.ts", content: "export const coverage = 100;" },
+					"Wrote src/a.ts",
+				),
+				ctx,
+			);
+			await pi.emit(
+				"tool_result",
+				toolResultEvent(
+					"edit",
+					{
+						input:
+							"*** Begin Patch\n[src/extra.ts#A1B2]\nPUT >1:\n+export const extra = true;\n*** End Patch",
+					},
+					"Edited src/extra.ts",
+				),
+				ctx,
+			);
+			await pi.emit(
+				"tool_result",
+				toolResultEvent("bash", { command: "bun test" }, "1 pass, 0 fail: report records coverage"),
+				ctx,
+			);
 			expect(stopDecision(await pi.emit("session_stop", stopEvent(), ctx))).toBeUndefined();
 			expect(reports).toHaveLength(0);
 			pending.resolve();
@@ -1079,120 +1412,243 @@ describe("automatic evidence-based acceptance", () => {
 			expect(toolDetails(result)).toMatchObject({
 				approved: true,
 				replayed: true,
-				tasks: [{ id: "collect", status: "approved", cleanup: { recommendations: [
-					{ basis: { source: "write: src/a.ts" }, recommendation: expect.stringContaining("Inline") },
-					{ basis: { source: "edit: src/extra.ts" }, recommendation: expect.stringContaining("Remove") },
-				] } }],
-				overall: { status: "approved", cleanup: { recommendations: [expect.any(Object), expect.any(Object)] } },
+				tasks: [
+					{
+						id: "collect",
+						status: "approved",
+						cleanup: {
+							recommendations: [
+								{
+									basis: { source: "write: src/a.ts" },
+									recommendation: expect.stringContaining("Inline"),
+								},
+								{
+									basis: { source: "edit: src/extra.ts" },
+									recommendation: expect.stringContaining("Remove"),
+								},
+							],
+						},
+					},
+				],
+				overall: {
+					status: "approved",
+					cleanup: { recommendations: [expect.any(Object), expect.any(Object)] },
+				},
 			});
-			const [messages] = await pi.emit("context", { messages: [
-				{ role: "custom", customType: "jev.acceptance", display: true, content: "Owner-only acceptance record" },
-			] }, ctx);
-			expect(messages).toMatchObject({ messages: [
-				{ customType: "jev.feedback", content: expect.stringContaining("src/a.ts"), display: false },
-			] });
+			const [messages] = await pi.emit(
+				"context",
+				{
+					messages: [
+						{
+							role: "custom",
+							customType: "jev.acceptance",
+							display: true,
+							content: "Owner-only acceptance record",
+						},
+					],
+				},
+				ctx,
+			);
+			expect(messages).toMatchObject({
+				messages: [
+					{
+						customType: "jev.feedback",
+						content: expect.stringContaining("src/a.ts"),
+						display: false,
+					},
+				],
+			});
 			pi.callCommand("jev-status", "", ctx);
-			expect(await until(() => lastMessage(pi, "jev.status")?.includes("collect") === true, 500)).toBe(true);
+			expect(
+				await until(() => lastMessage(pi, "jev.status")?.includes("collect") === true, 500),
+			).toBe(true);
 		} finally {
 			await rm(cwd, { recursive: true, force: true });
 		}
 	});
 
-	test.each([true, false])("a planned task with an unconfirmed citation directs inspection of the existing run (failed: %s)", async failed => {
-		const { pi } = controllerFor({
-			needs_development: NEEDS_DEVELOPMENT, ...PLAN_APPROVED,
-			task_definition: { label: "checkable" }, task_review: { label: "not_observed" },
-			task_basis: { label: "evidence_1", confidence: 0.56 },
-		});
-		const cwd = await fakeArtifacts({ "x-plan.md": PLAN_BODY });
-		const ctx = fakeCtx({ artifactsDir: cwd });
-		try {
-			await planned(pi, ctx);
-			await pi.emit("tool_result", toolResultEvent("bash", { command: "cat coverage.log" }, "Coverage report: 95%", failed), ctx);
-			const result = await pi.callTool("jev_acceptance", { aspect: "outcome" }, ctx);
-			expect(toolDetails(result)).toMatchObject({
-				approved: false, tasks: [{ status: "inconclusive", label: "not_observed", basis: [],
-					reason: expect.stringContaining("citation confidence"),
-					candidateBasis: { status: "unconfirmed", id: "evidence_1", confidence: 0.56 },
-					...(failed ? { localFailure: { id: "evidence_1" } } : {}),
-					next: expect.stringContaining("Inspect the existing evidence_1") }],
-				overall: { status: "not_checked" },
+	test.each([true, false])(
+		"a planned task with an unconfirmed citation directs inspection of the existing run (failed: %s)",
+		async failed => {
+			const { pi } = controllerFor({
+				needs_development: NEEDS_DEVELOPMENT,
+				...PLAN_APPROVED,
+				task_definition: { label: "checkable" },
+				task_review: { label: "not_observed" },
+				task_basis: { label: "evidence_1", confidence: 0.56 },
 			});
-		} finally {
-			await rm(cwd, { recursive: true, force: true });
-		}
-	});
+			const cwd = await fakeArtifacts({ "x-plan.md": PLAN_BODY });
+			const ctx = fakeCtx({ artifactsDir: cwd });
+			try {
+				await planned(pi, ctx);
+				await pi.emit(
+					"tool_result",
+					toolResultEvent("bash", { command: "cat coverage.log" }, "Coverage report: 95%", failed),
+					ctx,
+				);
+				const result = await pi.callTool("jev_acceptance", { aspect: "outcome" }, ctx);
+				expect(toolDetails(result)).toMatchObject({
+					approved: false,
+					tasks: [
+						{
+							status: "inconclusive",
+							label: "not_observed",
+							basis: [],
+							reason: expect.stringContaining("citation confidence"),
+							candidateBasis: { status: "unconfirmed", id: "evidence_1", confidence: 0.56 },
+							...(failed ? { localFailure: { id: "evidence_1" } } : {}),
+							next: expect.stringContaining("Inspect the existing evidence_1"),
+						},
+					],
+					overall: { status: "not_checked" },
+				});
+			} finally {
+				await rm(cwd, { recursive: true, force: true });
+			}
+		},
+	);
 
 	test.each([
 		{ stage: "task", output: "(no output)\n\n[exit code 1]", expected: "inconclusive" },
 		{ stage: "integration", output: "(no output)\n\n[exit code 1]", expected: "inconclusive" },
-		{ stage: "integration", output: "FAIL: expected 4, got 6\n\n[exit code 1]", expected: "defect" },
-	])("a $stage negative verdict distinguishes a silent failure from a recorded mismatch ($expected)", async ({ stage, output, expected }) => {
-		const { pi } = controllerFor({
-			needs_development: NEEDS_DEVELOPMENT, ...PLAN_APPROVED,
-			task_definition: { label: "checkable" }, task_review: { label: stage === "task" ? "deviates" : "observed" },
-			task_basis: { label: stage === "task" ? "evidence_2" : "evidence_1" },
-			integration: { label: "deviates" }, integration_basis: { label: "evidence_2" },
-		});
-		const cwd = await fakeArtifacts({ "x-plan.md": PLAN_BODY });
-		const ctx = fakeCtx({ artifactsDir: cwd });
-		try {
-			await planned(pi, ctx);
-			await pi.emit("tool_result", toolResultEvent("bash", { command: "cat component.log" }, "PASS: component result is 4"), ctx);
-			await pi.emit("tool_result", toolResultEvent("bash", { command: "cat joint.log" }, output, true), ctx);
-			const details = toolDetails(await pi.callTool("jev_acceptance", { aspect: "outcome" }, ctx));
-			const item = stage === "task" ? (details["tasks"] as unknown[])[0] : details["overall"];
-			expect(item).toMatchObject({ status: expected, label: "deviates", localFailure: { id: "evidence_2" } });
-			if (expected === "inconclusive") expect(item).toMatchObject({
-				candidateBasis: { status: "unconfirmed", id: "evidence_2" },
-				reason: expect.stringContaining("only an exit status"), next: expect.stringContaining("Inspect the existing evidence_2"),
+		{
+			stage: "integration",
+			output: "FAIL: expected 4, got 6\n\n[exit code 1]",
+			expected: "defect",
+		},
+	])(
+		"a $stage negative verdict distinguishes a silent failure from a recorded mismatch ($expected)",
+		async ({ stage, output, expected }) => {
+			const { pi } = controllerFor({
+				needs_development: NEEDS_DEVELOPMENT,
+				...PLAN_APPROVED,
+				task_definition: { label: "checkable" },
+				task_review: { label: stage === "task" ? "deviates" : "observed" },
+				task_basis: { label: stage === "task" ? "evidence_2" : "evidence_1" },
+				integration: { label: "deviates" },
+				integration_basis: { label: "evidence_2" },
 			});
-			else expect(item).toMatchObject({ basis: { id: "evidence_2", quote: expect.stringContaining("expected 4, got 6") } });
-		} finally {
-			await rm(cwd, { recursive: true, force: true });
-		}
-	});
+			const cwd = await fakeArtifacts({ "x-plan.md": PLAN_BODY });
+			const ctx = fakeCtx({ artifactsDir: cwd });
+			try {
+				await planned(pi, ctx);
+				await pi.emit(
+					"tool_result",
+					toolResultEvent("bash", { command: "cat component.log" }, "PASS: component result is 4"),
+					ctx,
+				);
+				await pi.emit(
+					"tool_result",
+					toolResultEvent("bash", { command: "cat joint.log" }, output, true),
+					ctx,
+				);
+				const details = toolDetails(
+					await pi.callTool("jev_acceptance", { aspect: "outcome" }, ctx),
+				);
+				const item = stage === "task" ? (details["tasks"] as unknown[])[0] : details["overall"];
+				expect(item).toMatchObject({
+					status: expected,
+					label: "deviates",
+					localFailure: { id: "evidence_2" },
+				});
+				if (expected === "inconclusive")
+					expect(item).toMatchObject({
+						candidateBasis: { status: "unconfirmed", id: "evidence_2" },
+						reason: expect.stringContaining("only an exit status"),
+						next: expect.stringContaining("Inspect the existing evidence_2"),
+					});
+				else
+					expect(item).toMatchObject({
+						basis: { id: "evidence_2", quote: expect.stringContaining("expected 4, got 6") },
+					});
+			} finally {
+				await rm(cwd, { recursive: true, force: true });
+			}
+		},
+	);
 
-	test.each([true, false])("an integrated defect label below the citation floor directs inspection (failed run: %s)", async failed => {
-		const { pi } = controllerFor({
-			needs_development: NEEDS_DEVELOPMENT, ...PLAN_APPROVED,
-			task_definition: { label: "checkable" }, task_review: { label: "observed" }, task_basis: { label: "evidence_1" },
-			integration: { label: "deviates", confidence: 0.99 },
-			integration_basis: { label: "evidence_2", confidence: 0.56 },
-		});
-		const cwd = await fakeArtifacts({ "x-plan.md": PLAN_BODY });
-		const ctx = fakeCtx({ artifactsDir: cwd });
-		try {
-			await planned(pi, ctx);
-			await pi.emit("tool_result", toolResultEvent("bash", { command: "cat component.log" },
-				"PASS: component result is 4"), ctx);
-			const receipt = failed ? "FAIL: combined result exceeded its limit" : "PASS: combined process ran";
-			await pi.emit("tool_result", toolResultEvent("bash", { command: "cat integration.log" }, receipt, failed), ctx);
-			const result = await pi.callTool("jev_acceptance", { aspect: "outcome" }, ctx);
-			expect(toolDetails(result)).toMatchObject({
-				approved: false, tasks: [{ status: "approved" }],
-				overall: { status: "inconclusive", reason: expect.stringContaining("citation confidence"),
-					next: expect.stringContaining("Inspect the existing evidence_2"),
-					candidateBasis: { status: "unconfirmed", id: "evidence_2", confidence: 0.56 },
-					...(failed ? { localFailure: { quote: expect.stringContaining(receipt) } } : {}) },
+	test.each([true, false])(
+		"an integrated defect label below the citation floor directs inspection (failed run: %s)",
+		async failed => {
+			const { pi } = controllerFor({
+				needs_development: NEEDS_DEVELOPMENT,
+				...PLAN_APPROVED,
+				task_definition: { label: "checkable" },
+				task_review: { label: "observed" },
+				task_basis: { label: "evidence_1" },
+				integration: { label: "deviates", confidence: 0.99 },
+				integration_basis: { label: "evidence_2", confidence: 0.56 },
 			});
-			expect(toolText(result)).not.toContain("Run an integrated verification");
-		} finally {
-			await rm(cwd, { recursive: true, force: true });
-		}
-	});
+			const cwd = await fakeArtifacts({ "x-plan.md": PLAN_BODY });
+			const ctx = fakeCtx({ artifactsDir: cwd });
+			try {
+				await planned(pi, ctx);
+				await pi.emit(
+					"tool_result",
+					toolResultEvent("bash", { command: "cat component.log" }, "PASS: component result is 4"),
+					ctx,
+				);
+				const receipt = failed
+					? "FAIL: combined result exceeded its limit"
+					: "PASS: combined process ran";
+				await pi.emit(
+					"tool_result",
+					toolResultEvent("bash", { command: "cat integration.log" }, receipt, failed),
+					ctx,
+				);
+				const result = await pi.callTool("jev_acceptance", { aspect: "outcome" }, ctx);
+				expect(toolDetails(result)).toMatchObject({
+					approved: false,
+					tasks: [{ status: "approved" }],
+					overall: {
+						status: "inconclusive",
+						reason: expect.stringContaining("citation confidence"),
+						next: expect.stringContaining("Inspect the existing evidence_2"),
+						candidateBasis: { status: "unconfirmed", id: "evidence_2", confidence: 0.56 },
+						...(failed ? { localFailure: { quote: expect.stringContaining(receipt) } } : {}),
+					},
+				});
+				expect(toolText(result)).not.toContain("Run an integrated verification");
+			} finally {
+				await rm(cwd, { recursive: true, force: true });
+			}
+		},
+	);
 });
 
 describe("approved obligations in the prompt", () => {
 	test("the approved obligation list is injected and stays stable across turns", async () => {
-		const { pi } = controllerFor({ coverage: { probability: 0.93 }, item_1: { probability: 0.93 } });
+		const { pi } = controllerFor({
+			coverage: { probability: 0.93 },
+			item_1: { probability: 0.93 },
+		});
 		const ctx = fakeCtx();
 		const request = "Add a --dry-run flag to the export command";
-		await pi.emit("before_agent_start", { reason: "prompt", systemPrompt: [], prompt: request }, ctx);
-		const requirements = await pi.callTool("jev_requirements", { items: [{ text: request, source: request }] }, ctx);
+		await pi.emit(
+			"before_agent_start",
+			{ reason: "prompt", systemPrompt: [], prompt: request },
+			ctx,
+		);
+		const requirements = await pi.callTool(
+			"jev_requirements",
+			{ items: [{ text: request, source: request }] },
+			ctx,
+		);
 		expect(toolFailed(requirements)).toBe(false);
-		const first = promptOf(await pi.emit("before_agent_start", { reason: "prompt", systemPrompt: [], prompt: request }, ctx)).join("\n");
-		const second = promptOf(await pi.emit("before_agent_start", { reason: "prompt", systemPrompt: [], prompt: request }, ctx)).join("\n");
+		const first = promptOf(
+			await pi.emit(
+				"before_agent_start",
+				{ reason: "prompt", systemPrompt: [], prompt: request },
+				ctx,
+			),
+		).join("\n");
+		const second = promptOf(
+			await pi.emit(
+				"before_agent_start",
+				{ reason: "prompt", systemPrompt: [], prompt: request },
+				ctx,
+			),
+		).join("\n");
 		expect(first).toContain("Approved obligations for this task");
 		expect(first).toContain(request);
 		expect(second).toEqual(first);
@@ -1204,7 +1660,13 @@ describe("approved obligations in the prompt", () => {
 		const ctx = fakeCtx({ artifactsDir: cwd });
 		try {
 			await planned(pi, ctx);
-			const prompt = promptOf(await pi.emit("before_agent_start", { reason: "prompt", systemPrompt: [], prompt: "Report the coverage of the last run" }, ctx)).join("\n");
+			const prompt = promptOf(
+				await pi.emit(
+					"before_agent_start",
+					{ reason: "prompt", systemPrompt: [], prompt: "Report the coverage of the last run" },
+					ctx,
+				),
+			).join("\n");
 			expect(prompt).toContain("Approved obligations for this task");
 			expect(prompt).toContain("Approved plan steps");
 			expect(prompt).toContain("collect");
@@ -1216,16 +1678,35 @@ describe("approved obligations in the prompt", () => {
 
 describe("automatic triage to completion review", () => {
 	test("completion review runs without the agent calling triage, requirements or acceptance", async () => {
-		const { pi, calls } = controllerFor({ needs_development: NEEDS_DEVELOPMENT, external_deliverable: { probability: 0.1 } });
+		const { pi, calls } = controllerFor({
+			needs_development: NEEDS_DEVELOPMENT,
+			external_deliverable: { probability: 0.1 },
+		});
 		const reports: unknown[] = [];
 		pi.api.appendEntry = (type, data) => {
 			if (type === "jev.acceptance") reports.push(data);
 		};
 		const ctx = fakeCtx();
-		await pi.emit("before_agent_start", { reason: "prompt", systemPrompt: [], prompt: "Add a --dry-run flag to the export command" }, ctx);
+		await pi.emit(
+			"before_agent_start",
+			{ reason: "prompt", systemPrompt: [], prompt: "Add a --dry-run flag to the export command" },
+			ctx,
+		);
 		await pi.emit("turn_end", {}, ctx);
-		await pi.emit("tool_result", toolResultEvent("write", { path: "src/a.ts", content: "export const flag = true;" }, "Wrote src/a.ts"), ctx);
-		await pi.emit("tool_result", toolResultEvent("bash", { command: "bun test" }, "1 pass, 0 fail"), ctx);
+		await pi.emit(
+			"tool_result",
+			toolResultEvent(
+				"write",
+				{ path: "src/a.ts", content: "export const flag = true;" },
+				"Wrote src/a.ts",
+			),
+			ctx,
+		);
+		await pi.emit(
+			"tool_result",
+			toolResultEvent("bash", { command: "bun test" }, "1 pass, 0 fail"),
+			ctx,
+		);
 		expect(stopDecision(await pi.emit("session_stop", stopEvent(), ctx))).toBeUndefined();
 		expect(await until(() => reports.length > 0)).toBe(true);
 		// Only the automatic triage spent a judge call: with no approved requirements the completion

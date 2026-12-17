@@ -40,10 +40,25 @@ function emptyCounts(): Record<DiagnosticKind, number> {
 function workedTask(): JevState {
 	const state = freshState();
 	registerTask(state, "first task");
-	state.plan = { taskFingerprint: state.task?.fingerprint ?? "", planUrl: "local://a-plan.md", planDigest: "d" };
-	state.requirementsApproval = { taskFingerprint: state.task?.fingerprint ?? "", items: ["an obligation"] };
-	state.planDraft = { taskFingerprint: state.task?.fingerprint ?? "", requirementsDigest: "r", steps: [], outlineApproved: true, details: [] };
-	state.planTopics = [{ id: "old", section: "old section", paths: ["src/old.ts"], requirement: "old requirement" }];
+	state.plan = {
+		taskFingerprint: state.task?.fingerprint ?? "",
+		planUrl: "local://a-plan.md",
+		planDigest: "d",
+	};
+	state.requirementsApproval = {
+		taskFingerprint: state.task?.fingerprint ?? "",
+		items: ["an obligation"],
+	};
+	state.planDraft = {
+		taskFingerprint: state.task?.fingerprint ?? "",
+		requirementsDigest: "r",
+		steps: [],
+		outlineApproved: true,
+		details: [],
+	};
+	state.planTopics = [
+		{ id: "old", section: "old section", paths: ["src/old.ts"], requirement: "old requirement" },
+	];
 	state.hold = { reason: "a finding" };
 	state.directionPending = { text: "a later owner message" };
 	state.deviation = { tool: "write", target: "docs/x.md", revision: 0 };
@@ -54,7 +69,13 @@ function workedTask(): JevState {
 	state.exhausted = ["plan"];
 	state.stop = { signature: "a reason", blocks: 2 };
 	state.refusedCalls.set("plan", 2);
-	recordAcceptance(state, { aspect: "business", revision: 0, label: "serves_business_need", approved: true, confidence: 0.9 });
+	recordAcceptance(state, {
+		aspect: "business",
+		revision: 0,
+		label: "serves_business_need",
+		approved: true,
+		confidence: 0.9,
+	});
 	return state;
 }
 
@@ -97,7 +118,11 @@ describe("T3 - task registration and work revision", () => {
 		const state = freshState();
 		registerTask(state, "task");
 		for (let index = 0; index < POLICY.maxActionRecords + 2; index += 1) {
-			recordAction(state, { tool: "write", target: `src/f${index}.ts`, excerpt: `change ${index}` });
+			recordAction(state, {
+				tool: "write",
+				target: `src/f${index}.ts`,
+				excerpt: `change ${index}`,
+			});
 		}
 
 		expect(state.revision).toBe(POLICY.maxActionRecords + 2);
@@ -143,8 +168,20 @@ describe("T5 - acceptance is bound to the work revision", () => {
 	test("acceptance recorded at an earlier revision no longer counts after a change", () => {
 		const state = freshState();
 		registerTask(state, "task");
-		recordAcceptance(state, { aspect: "business", revision: state.revision, label: "serves_business_need", approved: true, confidence: 0.9 });
-		recordAcceptance(state, { aspect: "architecture", revision: state.revision, label: "sound_for_next_change", approved: true, confidence: 0.9 });
+		recordAcceptance(state, {
+			aspect: "business",
+			revision: state.revision,
+			label: "serves_business_need",
+			approved: true,
+			confidence: 0.9,
+		});
+		recordAcceptance(state, {
+			aspect: "architecture",
+			revision: state.revision,
+			label: "sound_for_next_change",
+			approved: true,
+			confidence: 0.9,
+		});
 
 		expect(acceptanceAt(state, "business")?.approved).toBe(true);
 
@@ -157,9 +194,27 @@ describe("T5 - acceptance is bound to the work revision", () => {
 	test("recording one aspect replaces its earlier verdict without touching the other", () => {
 		const state = freshState();
 		registerTask(state, "task");
-		recordAcceptance(state, { aspect: "business", revision: 0, label: "business_gap", approved: false, confidence: 0.9 });
-		recordAcceptance(state, { aspect: "architecture", revision: 0, label: "sound_for_next_change", approved: true, confidence: 0.9 });
-		recordAcceptance(state, { aspect: "business", revision: 0, label: "serves_business_need", approved: true, confidence: 0.9 });
+		recordAcceptance(state, {
+			aspect: "business",
+			revision: 0,
+			label: "business_gap",
+			approved: false,
+			confidence: 0.9,
+		});
+		recordAcceptance(state, {
+			aspect: "architecture",
+			revision: 0,
+			label: "sound_for_next_change",
+			approved: true,
+			confidence: 0.9,
+		});
+		recordAcceptance(state, {
+			aspect: "business",
+			revision: 0,
+			label: "serves_business_need",
+			approved: true,
+			confidence: 0.9,
+		});
 
 		expect(state.acceptance).toHaveLength(2);
 		expect(acceptanceAt(state, "business")?.approved).toBe(true);
@@ -175,8 +230,14 @@ describe("stop-block counting stays informational", () => {
 		expect(recordStopBlock(state, reason)).toEqual({ blocks: 1, exhausted: false });
 		expect(recordStopBlock(state, reason)).toEqual({ blocks: 2, exhausted: false });
 		expect(recordStopBlock(state, reason)).toEqual({ blocks: 3, exhausted: false });
-		expect(recordStopBlock(state, reason)).toEqual({ blocks: POLICY.maxStopBlocks + 1, exhausted: true });
-		expect(recordStopBlock(state, reason)).toEqual({ blocks: POLICY.maxStopBlocks + 2, exhausted: true });
+		expect(recordStopBlock(state, reason)).toEqual({
+			blocks: POLICY.maxStopBlocks + 1,
+			exhausted: true,
+		});
+		expect(recordStopBlock(state, reason)).toEqual({
+			blocks: POLICY.maxStopBlocks + 2,
+			exhausted: true,
+		});
 	});
 
 	test("a different reason starts its own count", () => {
@@ -184,7 +245,10 @@ describe("stop-block counting stays informational", () => {
 		recordStopBlock(state, sha256("first reason"));
 		recordStopBlock(state, sha256("first reason"));
 
-		expect(recordStopBlock(state, sha256("second reason"))).toEqual({ blocks: 1, exhausted: false });
+		expect(recordStopBlock(state, sha256("second reason"))).toEqual({
+			blocks: 1,
+			exhausted: false,
+		});
 	});
 });
 
@@ -194,8 +258,16 @@ describe("FR-22, FR-23 - the refusal ledger and the OPEN item", () => {
 		registerTask(state, "task");
 		recordRefusal(state, { boundary: "plan:outline", digest: "a" });
 
-		expect(submissionLedger(state, "plan:outline", "a")).toEqual({ repeat: true, attempts: 1, exhausted: false });
-		expect(submissionLedger(state, "plan:outline", "b")).toEqual({ repeat: false, attempts: 1, exhausted: false });
+		expect(submissionLedger(state, "plan:outline", "a")).toEqual({
+			repeat: true,
+			attempts: 1,
+			exhausted: false,
+		});
+		expect(submissionLedger(state, "plan:outline", "b")).toEqual({
+			repeat: false,
+			attempts: 1,
+			exhausted: false,
+		});
 		expect(state.submissions).toHaveLength(1);
 	});
 
@@ -260,9 +332,16 @@ describe("FR-23 - a refusal records a finding, never authority", () => {
 	test("independent failed checks retain their own exact findings without replacing the first", () => {
 		const state = freshState();
 		const first = recordRecovery(state, "review", { target: "a.ts" }, refusalOutcome);
-		recordRecovery(state, "course-check", { claim: "the parser handles empty input" }, {
-			ok: false, text: "The evidence is inconclusive.", details: { kind: "unclear", approved: false },
-		});
+		recordRecovery(
+			state,
+			"course-check",
+			{ claim: "the parser handles empty input" },
+			{
+				ok: false,
+				text: "The evidence is inconclusive.",
+				details: { kind: "unclear", approved: false },
+			},
+		);
 		expect(state.hold).toBe(first);
 		expect(state.findings).toHaveLength(2);
 		expect(state.findings?.[0]?.material).toBe(JSON.stringify({ target: "a.ts" }));
@@ -287,18 +366,23 @@ describe("FR-23 - a refusal records a finding, never authority", () => {
 		expect(hold?.material).toBe(JSON.stringify({ kind: "diff", target: "a.ts" }));
 		// No removed authority or blocking instruction survives in the advisory wording.
 		expect(feedback).not.toContain("/jev-continue");
-		expect(feedback).not.toContain("phase \"repair\"");
+		expect(feedback).not.toContain('phase "repair"');
 		expect(feedback).not.toContain("do not claim completion");
 	});
 
 	test("an inconclusive finding is reported as uncertainty, not a proven deviation", () => {
 		const state = freshState();
 		registerTask(state, "Repair the parser");
-		recordRecovery(state, "course-check", { claim: "x" }, {
-			ok: false,
-			text: "the course check could not settle the relation",
-			details: { kind: "unclear", approved: false },
-		});
+		recordRecovery(
+			state,
+			"course-check",
+			{ claim: "x" },
+			{
+				ok: false,
+				text: "the course check could not settle the relation",
+				details: { kind: "unclear", approved: false },
+			},
+		);
 
 		const feedback = recoveryFeedback(state);
 
@@ -310,9 +394,30 @@ describe("FR-23 - a refusal records a finding, never authority", () => {
 	test("an ordinary well-formed answer and a skipped check record no finding", () => {
 		const state = freshState();
 
-		expect(recordRecovery(state, "consult", { question: "q" }, { ok: true, text: "yes", details: { verdict: "yes" } })).toBeUndefined();
-		expect(recordRecovery(state, "course-check", {}, { ok: false, text: "prerequisite", details: { skipped: true } })).toBeUndefined();
-		expect(recordRecovery(state, "triage", {}, { ok: false, text: "request is missing", details: { kind: "invalid" } })).toBeUndefined();
+		expect(
+			recordRecovery(
+				state,
+				"consult",
+				{ question: "q" },
+				{ ok: true, text: "yes", details: { verdict: "yes" } },
+			),
+		).toBeUndefined();
+		expect(
+			recordRecovery(
+				state,
+				"course-check",
+				{},
+				{ ok: false, text: "prerequisite", details: { skipped: true } },
+			),
+		).toBeUndefined();
+		expect(
+			recordRecovery(
+				state,
+				"triage",
+				{},
+				{ ok: false, text: "request is missing", details: { kind: "invalid" } },
+			),
+		).toBeUndefined();
 		expect(state.hold).toBeUndefined();
 	});
 
@@ -321,7 +426,12 @@ describe("FR-23 - a refusal records a finding, never authority", () => {
 		registerTask(state, "Repair the parser");
 		const first = recordRecovery(state, "review", { target: "a.ts" }, refusalOutcome);
 		const other = recordRecovery(state, "action", { tool: "edit" }, refusalOutcome);
-		recordRecovery(state, "review", { target: "rewritten-recovery" }, { ok: false, text: "recovery refused", details: { approved: false } });
+		recordRecovery(
+			state,
+			"review",
+			{ target: "rewritten-recovery" },
+			{ ok: false, text: "recovery refused", details: { approved: false } },
+		);
 		expect(state.hold?.material).toBe(JSON.stringify({ target: "a.ts" }));
 		expect(state.hold?.result).toEqual(first?.result);
 
@@ -336,7 +446,8 @@ describe("FR-23 - a refusal records a finding, never authority", () => {
 	test("a spent budget records the boundary OPEN with no continuation authority in state", () => {
 		const state = freshState();
 		registerTask(state, "task");
-		for (const digest of ["a", "b", "c"]) recordRefusal(state, { boundary: "plan:outline", digest });
+		for (const digest of ["a", "b", "c"])
+			recordRefusal(state, { boundary: "plan:outline", digest });
 
 		expect(state.exhausted).toEqual(["plan"]);
 		expect(state.openItem).toEqual({ boundary: "plan:outline", attempts: 3 });
@@ -351,7 +462,10 @@ describe("FR-23 - a refusal records a finding, never authority", () => {
 		queueOwnerMessage(state, "Also keep the old format");
 
 		expect(state.ownerMessages).toEqual(["Build the report", "Also keep the old format"]);
-		expect(takePendingOwnerMessages(state)).toEqual(["Build the report", "Also keep the old format"]);
+		expect(takePendingOwnerMessages(state)).toEqual([
+			"Build the report",
+			"Also keep the old format",
+		]);
 		expect(state.pendingOwnerMessages).toEqual([]);
 	});
 });
@@ -360,8 +474,15 @@ describe("FR-29 - re-aiming and finishing a task", () => {
 	test("a re-aim clears every approval and does not exhaust the plan on the new course", () => {
 		const state = freshState();
 		registerTask(state, "first task");
-		state.plan = { taskFingerprint: state.task?.fingerprint ?? "", planUrl: "local://a-plan.md", planDigest: "d" };
-		state.requirementsApproval = { taskFingerprint: state.task?.fingerprint ?? "", items: ["an obligation"] };
+		state.plan = {
+			taskFingerprint: state.task?.fingerprint ?? "",
+			planUrl: "local://a-plan.md",
+			planDigest: "d",
+		};
+		state.requirementsApproval = {
+			taskFingerprint: state.task?.fingerprint ?? "",
+			items: ["an obligation"],
+		};
 		state.hold = { reason: "a finding" };
 		state.directionPending = { text: "new direction" };
 		for (const digest of ["a", "b", "c"]) {
@@ -389,10 +510,20 @@ describe("FR-29 - re-aiming and finishing a task", () => {
 		expect(clearFinishedTask(state)).toBe(false);
 		expect(state.task).toBeDefined();
 
-		state.completion = { revision: state.revision - 1, label: "follows", approved: true, confidence: 0.9 };
+		state.completion = {
+			revision: state.revision - 1,
+			label: "follows",
+			approved: true,
+			confidence: 0.9,
+		};
 		expect(clearFinishedTask(state)).toBe(false);
 
-		state.completion = { revision: state.revision, label: "follows", approved: true, confidence: 0.9 };
+		state.completion = {
+			revision: state.revision,
+			label: "follows",
+			approved: true,
+			confidence: 0.9,
+		};
 		expect(clearFinishedTask(state)).toBe(true);
 		expect(state.task).toBeUndefined();
 		expect(state.revision).toBe(0);
@@ -434,20 +565,80 @@ describe("diagnostic state API", () => {
 	});
 
 	test.each([
-		["a passed verdict", { ok: true, text: "approved", details: { approved: true } } as ToolOutcome, "passed"],
-		["a settled diagnostic consult", { ok: true, text: "yes", details: { verdict: "yes" } } as ToolOutcome, "passed"],
-		["an explicit refusal", { ok: false, text: "no", details: { approved: false } } as ToolOutcome, "failed"],
-		["a revise verdict", { ok: false, text: "revise", details: { verdict: "revise" } } as ToolOutcome, "failed"],
-		["an unavailable check", { ok: false, text: "offline", details: { kind: "unavailable" } } as ToolOutcome, "unavailable"],
-		["an unclear verdict", { ok: false, text: "unclear", details: { kind: "unclear" } } as ToolOutcome, "inconclusive"],
-		["an unusable answer", { ok: false, text: "unusable", details: { kind: "unusable" } } as ToolOutcome, "inconclusive"],
-		["an untyped uncertain answer", { ok: false, text: "unsettled", details: { verdict: "unclear" } } as ToolOutcome, "inconclusive"],
-		["a skipped check", { ok: false, text: "skipped", details: { skipped: true } } as ToolOutcome, "not_checked"],
-		["a missing prerequisite", { ok: false, text: "no plan", details: { prerequisite: "approved plan" } } as ToolOutcome, "not_checked"],
-		["an invalid submission", { ok: false, text: "bad input", details: { kind: "invalid" } } as ToolOutcome, "not_checked"],
-		["a stale answer", { ok: false, text: "stale", details: { kind: "stale" } } as ToolOutcome, "not_checked"],
-		["an external review with blockers", { ok: true, text: "reviewed", details: { blocked: true, blockers: 1 } } as ToolOutcome, "failed"],
-		["an unsettled fragment check", { ok: false, text: "unsettled", details: { approved: false, unsettled: [{ fragment: "claim" }] } } as ToolOutcome, "inconclusive"],
+		[
+			"a passed verdict",
+			{ ok: true, text: "approved", details: { approved: true } } as ToolOutcome,
+			"passed",
+		],
+		[
+			"a settled diagnostic consult",
+			{ ok: true, text: "yes", details: { verdict: "yes" } } as ToolOutcome,
+			"passed",
+		],
+		[
+			"an explicit refusal",
+			{ ok: false, text: "no", details: { approved: false } } as ToolOutcome,
+			"failed",
+		],
+		[
+			"a revise verdict",
+			{ ok: false, text: "revise", details: { verdict: "revise" } } as ToolOutcome,
+			"failed",
+		],
+		[
+			"an unavailable check",
+			{ ok: false, text: "offline", details: { kind: "unavailable" } } as ToolOutcome,
+			"unavailable",
+		],
+		[
+			"an unclear verdict",
+			{ ok: false, text: "unclear", details: { kind: "unclear" } } as ToolOutcome,
+			"inconclusive",
+		],
+		[
+			"an unusable answer",
+			{ ok: false, text: "unusable", details: { kind: "unusable" } } as ToolOutcome,
+			"inconclusive",
+		],
+		[
+			"an untyped uncertain answer",
+			{ ok: false, text: "unsettled", details: { verdict: "unclear" } } as ToolOutcome,
+			"inconclusive",
+		],
+		[
+			"a skipped check",
+			{ ok: false, text: "skipped", details: { skipped: true } } as ToolOutcome,
+			"not_checked",
+		],
+		[
+			"a missing prerequisite",
+			{ ok: false, text: "no plan", details: { prerequisite: "approved plan" } } as ToolOutcome,
+			"not_checked",
+		],
+		[
+			"an invalid submission",
+			{ ok: false, text: "bad input", details: { kind: "invalid" } } as ToolOutcome,
+			"not_checked",
+		],
+		[
+			"a stale answer",
+			{ ok: false, text: "stale", details: { kind: "stale" } } as ToolOutcome,
+			"not_checked",
+		],
+		[
+			"an external review with blockers",
+			{ ok: true, text: "reviewed", details: { blocked: true, blockers: 1 } } as ToolOutcome,
+			"failed",
+		],
+		[
+			"an unsettled fragment check",
+			{
+				ok: false,
+				text: "unsettled",
+				details: { approved: false, unsettled: [{ fragment: "claim" }] },
+			} as ToolOutcome,
+			"inconclusive",
+		],
 	] as const)("records %s as %s", (_label, outcome, expected) => {
 		const state = freshState();
 
@@ -459,14 +650,20 @@ describe("diagnostic state API", () => {
 	test("an explicit approved:false fails even when the call itself succeeded", () => {
 		const state = freshState();
 
-		expect(recordDiagnostic(state, { ok: true, text: "rejected", details: { approved: false } })).toBe("failed");
+		expect(
+			recordDiagnostic(state, { ok: true, text: "rejected", details: { approved: false } }),
+		).toBe("failed");
 		expect(state.diagnostics?.checks.failed).toBe(1);
 	});
 
 	test("work diagnostics count on both ledgers, explicit ones only as checks", () => {
 		const state = freshState();
 		const passed: ToolOutcome = { ok: true, text: "on course", details: { approved: true } };
-		const unavailable: ToolOutcome = { ok: false, text: "offline", details: { kind: "unavailable" } };
+		const unavailable: ToolOutcome = {
+			ok: false,
+			text: "offline",
+			details: { kind: "unavailable" },
+		};
 
 		recordDiagnostic(state, passed);
 		recordDiagnostic(state, passed);
@@ -517,8 +714,16 @@ describe("diagnostic state API", () => {
 		// Runtime import on purpose: naming a removed export in a static import would fail the build
 		// before the test could demonstrate that the authority API is gone.
 		const stateModule = await import("../src/state.js");
-		for (const removed of ["allowContinuation", "continuationAllowed", "repairBinding", "permittedRepair"]) {
-			expect(Object.hasOwn(stateModule, removed), `${removed} must be removed with the authority contract`).toBe(false);
+		for (const removed of [
+			"allowContinuation",
+			"continuationAllowed",
+			"repairBinding",
+			"permittedRepair",
+		]) {
+			expect(
+				Object.hasOwn(stateModule, removed),
+				`${removed} must be removed with the authority contract`,
+			).toBe(false);
 		}
 	});
 });

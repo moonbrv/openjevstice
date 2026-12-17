@@ -59,7 +59,16 @@ export interface NativeTextNode {
 export interface NativeToolView {
 	head?: NativeText;
 	body?: readonly NativeTextNode[];
-	tone?: "neutral" | "accent" | "info" | "success" | "warning" | "error" | "pending" | "muted" | "user";
+	tone?:
+		| "neutral"
+		| "accent"
+		| "info"
+		| "success"
+		| "warning"
+		| "error"
+		| "pending"
+		| "muted"
+		| "user";
 	preview?: "none" | { lines: number };
 	open?: boolean;
 }
@@ -67,7 +76,12 @@ export interface NativeToolView {
 /** Native tool presentation for one Jev tool. */
 export interface ToolPresentation {
 	renderCall?(args: unknown, options: RenderOptions, theme?: PresentationTheme): DisplayComponent;
-	renderResult?(result: unknown, options: RenderOptions, theme?: PresentationTheme, args?: unknown): DisplayComponent;
+	renderResult?(
+		result: unknown,
+		options: RenderOptions,
+		theme?: PresentationTheme,
+		args?: unknown,
+	): DisplayComponent;
 	mergeCallAndResult?: true;
 	describeCall?(args: unknown, options: RenderOptions): NativeToolView;
 	describeResult?(result: unknown, options: RenderOptions, args?: unknown): NativeToolView;
@@ -102,17 +116,31 @@ const MIN_REASON_WIDTH = 16;
 const PREVIEW_LINES = 4;
 const CHECKING: Verdict = { label: "Checking", tone: "info", symbol: "status.running" };
 
+// oxlint-disable-next-line no-control-regex -- strips terminal control sequences
 const ANSI = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\))/g;
+// oxlint-disable-next-line no-control-regex -- strips terminal control sequences
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g;
 
 function sanitize(value: string): string {
-	return value.replace(/\r\n?/g, "\n").replace(ANSI, "").replace(CONTROL, " ").replace(/\s+/g, " ").trim();
+	return value
+		.replace(/\r\n?/g, "\n")
+		.replace(ANSI, "")
+		.replace(CONTROL, " ")
+		.replace(/\s+/g, " ")
+		.trim();
 }
 
 /** Keep line structure for message summaries while stripping control sequences. */
 function sanitizeBlock(value: string): string {
-	return value.replace(/\r\n?/g, "\n").replace(ANSI, "").replace(CONTROL, "")
-		.split("\n").slice(0, 12).map(line => clip(line.trimEnd(), 200)).join("\n").trim();
+	return value
+		.replace(/\r\n?/g, "\n")
+		.replace(ANSI, "")
+		.replace(CONTROL, "")
+		.split("\n")
+		.slice(0, 12)
+		.map(line => clip(line.trimEnd(), 200))
+		.join("\n")
+		.trim();
 }
 
 function clip(value: string, limit: number): string {
@@ -120,7 +148,9 @@ function clip(value: string, limit: number): string {
 	if (trimmed.length <= limit) return trimmed;
 	const chars = [...trimmed];
 	if (chars.length <= limit) return trimmed;
-	return limit <= 3 ? chars.slice(0, Math.max(0, limit)).join("") : `${chars.slice(0, limit - 3).join("")}...`;
+	return limit <= 3
+		? chars.slice(0, Math.max(0, limit)).join("")
+		: `${chars.slice(0, limit - 3).join("")}...`;
 }
 
 function caption(value: unknown, limit = MAX_REASON_CHARS): string | undefined {
@@ -148,10 +178,16 @@ function contentText(content: unknown): string {
 		const single = asRecord(content)?.["text"];
 		return typeof single === "string" ? single : "";
 	}
-	return content.map(block => typeof block === "string" ? block : (asRecord(block)?.["text"] ?? "")).join("\n");
+	return content
+		.map(block => (typeof block === "string" ? block : (asRecord(block)?.["text"] ?? "")))
+		.join("\n");
 }
 
-function resultRecord(result: unknown): { details: Record<string, unknown>; full: string; isError: boolean } {
+function resultRecord(result: unknown): {
+	details: Record<string, unknown>;
+	full: string;
+	isError: boolean;
+} {
 	const record = asRecord(result);
 	return {
 		details: asRecord(record?.["details"]) ?? {},
@@ -161,23 +197,31 @@ function resultRecord(result: unknown): { details: Record<string, unknown>; full
 }
 
 /** Presentation-only overrides callers may attach as `details.presentation`. */
-function overrideOf(details: Record<string, unknown>): { stage?: string; target?: string; reason?: string } {
+function overrideOf(details: Record<string, unknown>): {
+	stage?: string;
+	target?: string;
+	reason?: string;
+} {
 	const source = asRecord(details["presentation"]);
-	return source === undefined ? {} : {
-		stage: caption(source["stage"], 80),
-		target: caption(source["target"], MAX_TARGET_CHARS),
-		reason: caption(source["reason"], MAX_REASON_CHARS),
-	};
+	return source === undefined
+		? {}
+		: {
+				stage: caption(source["stage"], 80),
+				target: caption(source["target"], MAX_TARGET_CHARS),
+				reason: caption(source["reason"], MAX_REASON_CHARS),
+			};
 }
 
 function verdictOf(outcome: ToolOutcome, partial: boolean): Verdict {
 	if (partial) return CHECKING;
 	const details = asRecord(outcome.details) ?? {};
-	if (details["enabled"] === false) return { label: "Off", tone: "muted", symbol: "status.disabled" };
+	if (details["enabled"] === false)
+		return { label: "Off", tone: "muted", symbol: "status.disabled" };
 	if (details["kind"] === "invalid" && details["prerequisite"] === undefined) {
 		return { label: "Invalid input", tone: "warning", symbol: "status.warning" };
 	}
-	if (details["kind"] === "stale") return { label: "Outdated", tone: "warning", symbol: "status.warning" };
+	if (details["kind"] === "stale")
+		return { label: "Outdated", tone: "warning", symbol: "status.warning" };
 	const kind = diagnosticKind(outcome);
 	const warnings = numberOf(details["warnings"]) ?? 0;
 	if (kind === "passed" && warnings > 0 && (numberOf(details["blockers"]) ?? 0) === 0) {
@@ -189,8 +233,10 @@ function verdictOf(outcome: ToolOutcome, partial: boolean): Verdict {
 			: { label: "Complete", tone: "success", symbol: "status.success" };
 	}
 	if (kind === "failed") return { label: "Findings", tone: "error", symbol: "status.error" };
-	if (kind === "inconclusive") return { label: "Inconclusive", tone: "warning", symbol: "status.warning" };
-	if (kind === "unavailable") return { label: "Unavailable", tone: "warning", symbol: "status.warning" };
+	if (kind === "inconclusive")
+		return { label: "Inconclusive", tone: "warning", symbol: "status.warning" };
+	if (kind === "unavailable")
+		return { label: "Unavailable", tone: "warning", symbol: "status.warning" };
 	return { label: "Not checked", tone: "muted", symbol: "status.disabled" };
 }
 
@@ -220,7 +266,9 @@ export function verdictSummary(name: string, outcome: ToolOutcome, args?: unknow
 	const target = targetFor(args, details);
 	const resultId = typeof details["resultId"] === "string" ? details["resultId"] : undefined;
 	return {
-		name, verdict: verdict.label, tone: verdict.tone,
+		name,
+		verdict: verdict.label,
+		tone: verdict.tone,
 		...(target === undefined ? {} : { target }),
 		...(resultId === undefined ? {} : { resultId }),
 	};
@@ -229,7 +277,8 @@ export function verdictSummary(name: string, outcome: ToolOutcome, args?: unknow
 /** `Jev · Plan review · detail · Inconclusive · result-13` */
 export function verdictLine(summary: VerdictSummary): string {
 	return ["Jev", summary.name, summary.target, summary.verdict, summary.resultId]
-		.filter((part): part is string => part !== undefined && part.length > 0).join(SEP);
+		.filter((part): part is string => part !== undefined && part.length > 0)
+		.join(SEP);
 }
 
 /** A short identification of what was judged; never an arbitrary payload dump. */
@@ -237,8 +286,11 @@ function targetFor(args: unknown, details: Record<string, unknown>): string | un
 	const override = overrideOf(details);
 	if (override.target !== undefined) return override.target;
 	const record = asRecord(args) ?? {};
-	const reviewKind = caption(details["reviewKind"])
-		?? (["checkpoint", "commit", "diff"].includes(String(details["kind"])) ? caption(details["kind"]) : undefined);
+	const reviewKind =
+		caption(details["reviewKind"]) ??
+		(["checkpoint", "commit", "diff"].includes(String(details["kind"]))
+			? caption(details["kind"])
+			: undefined);
 	const fields = [
 		caption(details["aspect"]) ?? caption(record["aspect"]),
 		reviewKind,
@@ -260,7 +312,7 @@ function targetFor(args: unknown, details: Record<string, unknown>): string | un
 		plural(record["candidates"], "candidate"),
 		plural(record["rules"], "rule"),
 		plural(details["fragments"], "fragment"),
-	].filter((part): part is string => part !== undefined);
+	].filter((count): count is string => count !== undefined);
 	fields.push(...counts);
 	const revision = numberOf(details["revision"]);
 	if (fields.length === 0 && revision !== undefined) fields.push(`revision ${revision}`);
@@ -280,37 +332,66 @@ function firstSentence(value: string): string | undefined {
 }
 
 /** One useful reason line, structured details first and free text last. */
-function reasonFor(outcome: ToolOutcome, details: Record<string, unknown>, full: string): string | undefined {
+function reasonFor(
+	outcome: ToolOutcome,
+	details: Record<string, unknown>,
+	full: string,
+): string | undefined {
 	const override = overrideOf(details);
 	if (override.reason !== undefined) return override.reason;
 	const named = caption(details["kind"]);
-	if (named === "invalid" || named === "stale" || named === "unavailable" || details["prerequisite"] !== undefined || details["enabled"] === false) {
+	if (
+		named === "invalid" ||
+		named === "stale" ||
+		named === "unavailable" ||
+		details["prerequisite"] !== undefined ||
+		details["enabled"] === false
+	) {
 		return firstSentence(full) ?? caption(details["prerequisite"]);
 	}
 	const blockers = numberOf(details["blockers"]);
 	const warnings = numberOf(details["warnings"]);
 	if (blockers !== undefined || warnings !== undefined) {
 		if ((blockers ?? 0) === 0 && (warnings ?? 0) === 0) return "no finding";
-		return compose([plural(blockers, "blocker"), plural(warnings, "warning"), plural(details["claims"], "claim")]);
+		return compose([
+			plural(blockers, "blocker"),
+			plural(warnings, "warning"),
+			plural(details["claims"], "claim"),
+		]);
 	}
 	const defects = details["defects"];
 	if (Array.isArray(defects)) {
 		if (defects.length === 0) return "no finding";
-		return compose([plural(defects, "defect"), plural(details["fragments"], "fragment"), plural(details["rules"], "rule")]);
+		return compose([
+			plural(defects, "defect"),
+			plural(details["fragments"], "fragment"),
+			plural(details["rules"], "rule"),
+		]);
 	}
 	if (typeof details["needsDevelopment"] === "boolean" && details["pending"] !== true) {
 		const probability = numberOf(details["probability"]) ?? numberOf(details["simpleProbability"]);
 		const state = details["needsDevelopment"]
-			? (probability === undefined ? "development task" : `${percent(probability)} development`)
-			: (probability === undefined ? "simple task" : `${percent(probability)} simple`);
-		return compose([state, details["externalDeliverable"] === true ? "external deliverable" : undefined]);
+			? probability === undefined
+				? "development task"
+				: `${percent(probability)} development`
+			: probability === undefined
+				? "simple task"
+				: `${percent(probability)} simple`;
+		return compose([
+			state,
+			details["externalDeliverable"] === true ? "external deliverable" : undefined,
+		]);
 	}
 	const sources = Array.isArray(details["sources"]) ? details["sources"].length : undefined;
 	if (sources !== undefined) {
 		const findings = Array.isArray(details["findings"]) ? details["findings"].length : 0;
 		const pending = Array.isArray(details["pendingEffects"]) ? details["pendingEffects"].length : 0;
 		if (sources === 0 && findings === 0 && pending === 0) return "no sources";
-		return compose([plural(sources, "source"), plural(findings, "finding"), plural(pending, "pending effect")]);
+		return compose([
+			plural(sources, "source"),
+			plural(findings, "finding"),
+			plural(pending, "pending effect"),
+		]);
 	}
 	const title = caption(details["title"]);
 	if (title !== undefined) return `selected ${title}`;
@@ -363,7 +444,11 @@ class CompactRow implements DisplayComponent {
 	#Text: new (text?: string, paddingX?: number, paddingY?: number) => DisplayComponent;
 	#theme?: PresentationTheme;
 
-	constructor(parts: RowParts, Text: new (text?: string, paddingX?: number, paddingY?: number) => DisplayComponent, theme?: PresentationTheme) {
+	constructor(
+		parts: RowParts,
+		Text: new (text?: string, paddingX?: number, paddingY?: number) => DisplayComponent,
+		theme?: PresentationTheme,
+	) {
 		this.#parts = parts;
 		this.#Text = Text;
 		this.#theme = theme;
@@ -382,21 +467,37 @@ class CompactRow implements DisplayComponent {
 		const theme = this.#theme;
 		const glyph = theme?.symbol?.(verdict.symbol);
 		const prefixPlain = glyph === undefined || glyph.length === 0 ? "" : `${glyph} `;
-		const prefix = prefixPlain.length === 0 ? "" : `${style(theme, toneColor(verdict.tone), prefixPlain.trimEnd())} `;
-		const targetPlain = target === undefined ? "" : clip(target, Math.max(6, Math.min(MAX_TARGET_CHARS, Math.floor(width / 3))));
+		const prefix =
+			prefixPlain.length === 0
+				? ""
+				: `${style(theme, toneColor(verdict.tone), prefixPlain.trimEnd())} `;
+		const targetPlain =
+			target === undefined
+				? ""
+				: clip(target, Math.max(6, Math.min(MAX_TARGET_CHARS, Math.floor(width / 3))));
 		const base = `${prefixPlain}${label}${targetPlain.length > 0 ? SEP + targetPlain : ""}${SEP}${verdict.label}`;
 		const budget = width - [...base].length - SEP.length;
-		const reasonPlain = reason !== undefined && budget >= MIN_REASON_WIDTH ? clip(reason, Math.min(MAX_REASON_CHARS, budget)) : "";
+		const reasonPlain =
+			reason !== undefined && budget >= MIN_REASON_WIDTH
+				? clip(reason, Math.min(MAX_REASON_CHARS, budget))
+				: "";
 		return [
 			prefix + style(theme, "toolTitle", bold(theme, label)),
 			targetPlain.length > 0 ? style(theme, "muted", targetPlain) : "",
 			reasonPlain.length > 0 ? style(theme, "dim", reasonPlain) : "",
 			style(theme, toneColor(verdict.tone), bold(theme, verdict.label)),
-		].filter(part => part.length > 0).join(SEP);
+		]
+			.filter(part => part.length > 0)
+			.join(SEP);
 	}
 }
 
-function nativeHead(label: string, target: string | undefined, reason: string | undefined, verdict: Verdict): readonly NativeTextSpan[] {
+function nativeHead(
+	label: string,
+	target: string | undefined,
+	reason: string | undefined,
+	verdict: Verdict,
+): readonly NativeTextSpan[] {
 	const spans: NativeTextSpan[] = [{ t: label, s: "toolTitle" }];
 	if (target !== undefined) spans.push({ t: SEP, s: "muted" }, { t: target, s: "muted" });
 	if (reason !== undefined) spans.push({ t: SEP, s: "dim" }, { t: reason, s: "dim" });
@@ -408,7 +509,12 @@ function callParts(label: string, args: unknown): RowParts {
 	return { label, target: targetFor(args, {}), verdict: CHECKING };
 }
 
-function resultParts(label: string, result: unknown, options: RenderOptions, args: unknown): { parts: RowParts; full: string } {
+function resultParts(
+	label: string,
+	result: unknown,
+	options: RenderOptions,
+	args: unknown,
+): { parts: RowParts; full: string } {
 	const { details, full, isError } = resultRecord(result);
 	const outcome: ToolOutcome = { ok: !isError, text: full, details };
 	return {
@@ -422,9 +528,15 @@ function resultParts(label: string, result: unknown, options: RenderOptions, arg
 	};
 }
 
-function describeResult(label: string, result: unknown, options: RenderOptions, args: unknown): NativeToolView {
+function describeResult(
+	label: string,
+	result: unknown,
+	options: RenderOptions,
+	args: unknown,
+): NativeToolView {
 	const { parts, full } = resultParts(label, result, options, args);
-	const body: NativeTextNode[] = full.length > 0 ? [{ k: "text", p: { text: full, wrap: "word" } }] : [];
+	const body: NativeTextNode[] =
+		full.length > 0 ? [{ k: "text", p: { text: full, wrap: "word" } }] : [];
 	return {
 		head: nativeHead(parts.label, parts.target, parts.reason, parts.verdict),
 		...(body.length > 0 ? { body, preview: { lines: PREVIEW_LINES } } : { preview: "none" }),
@@ -433,8 +545,16 @@ function describeResult(label: string, result: unknown, options: RenderOptions, 
 	};
 }
 
-function themeOf(options: RenderOptions, theme: PresentationTheme | undefined): PresentationTheme | undefined {
-	return theme ?? (typeof (options as unknown as PresentationTheme).fg === "function" ? options as unknown as PresentationTheme : undefined);
+function themeOf(
+	options: RenderOptions,
+	theme: PresentationTheme | undefined,
+): PresentationTheme | undefined {
+	return (
+		theme ??
+		(typeof (options as unknown as PresentationTheme).fg === "function"
+			? (options as unknown as PresentationTheme)
+			: undefined)
+	);
 }
 
 /** The tool presentation for one Jev tool, or `{}` when this host injects no Text component. */
@@ -443,12 +563,19 @@ export function toolPresentation(pi: PresentationApi, label: string): ToolPresen
 	if (Text === undefined) return {};
 	return {
 		mergeCallAndResult: true,
-		renderCall: (args, options, theme) => new CompactRow(callParts(label, args), Text, themeOf(options, theme)),
+		renderCall: (args, options, theme) =>
+			new CompactRow(callParts(label, args), Text, themeOf(options, theme)),
 		renderResult: (result, options, theme, args) => {
 			const { parts, full } = resultParts(label, result, options, args);
-			return options.expanded ? new Text(full, 0, 0) : new CompactRow(parts, Text, themeOf(options, theme));
+			return options.expanded
+				? new Text(full, 0, 0)
+				: new CompactRow(parts, Text, themeOf(options, theme));
 		},
-		describeCall: (args): NativeToolView => ({ head: nativeHead(label, targetFor(args, {}), undefined, CHECKING), tone: CHECKING.tone, preview: "none" }),
+		describeCall: (args): NativeToolView => ({
+			head: nativeHead(label, targetFor(args, {}), undefined, CHECKING),
+			tone: CHECKING.tone,
+			preview: "none",
+		}),
 		describeResult: (result, options, args) => describeResult(label, result, options, args),
 	};
 }

@@ -102,7 +102,11 @@ const observed = (result: unknown): Observed => ({
 	details: toolDetails(result),
 });
 
-function validConsult(mode: string, question = QUESTION, context = CONTEXT): Record<string, unknown> {
+function validConsult(
+	mode: string,
+	question = QUESTION,
+	context = CONTEXT,
+): Record<string, unknown> {
 	const base = { mode, question, context };
 	if (mode === "choice") return { ...base, alternatives: ALTERNATIVES };
 	if (mode === "score") return { ...base, criteria: CRITERIA };
@@ -132,11 +136,7 @@ async function runConsult(w: World, params: Record<string, unknown>): Promise<Ob
 }
 
 /** A controller whose judge answer sequence comes from `answers`; every tool result is observable. */
-function controller(
-	w: World,
-	judge: Judge,
-	options: { context?: ContextArchive } = {},
-): FakePi {
+function controller(w: World, judge: Judge, options: { context?: ContextArchive } = {}): FakePi {
 	const pi = fakePi();
 	createJevController({
 		judge,
@@ -165,16 +165,19 @@ given("judge answers are bound to the current task and work revision", value => 
 
 // Scenario 1 ---------------------------------------------------------------
 
-given("a valid {string} consultation with question, context and {string}", (value, mode, definition) => {
-	const w = setup(value);
-	w.state = freshState();
-	w.mode = mode;
-	w.question = QUESTION;
-	w.context = CONTEXT;
-	w.params = validConsult(mode);
-	w.table = { consult: usableAnswer(mode) };
-	w.definition = definition;
-});
+given(
+	"a valid {string} consultation with question, context and {string}",
+	(value, mode, definition) => {
+		const w = setup(value);
+		w.state = freshState();
+		w.mode = mode;
+		w.question = QUESTION;
+		w.context = CONTEXT;
+		w.params = validConsult(mode);
+		w.table = { consult: usableAnswer(mode) };
+		w.definition = definition;
+	},
+);
 
 when("the judge returns a usable {string} at the applicable floor", async (value, answer) => {
 	const w = setup(value);
@@ -221,28 +224,51 @@ then("no project action, acceptance or completion is approved", value => {
 function malformedConsult(defect: string): { params: Record<string, unknown>; field: string } {
 	if (defect === "choice with one alternative") {
 		return {
-			params: { mode: "choice", question: QUESTION, context: CONTEXT, alternatives: [ALTERNATIVES[0]] },
+			params: {
+				mode: "choice",
+				question: QUESTION,
+				context: CONTEXT,
+				alternatives: [ALTERNATIVES[0]],
+			},
 			field: "alternatives",
 		};
 	}
 	if (defect === "score with one criterion") {
-		return { params: { mode: "score", question: QUESTION, context: CONTEXT, criteria: ["only"] }, field: "criteria" };
+		return {
+			params: { mode: "score", question: QUESTION, context: CONTEXT, criteria: ["only"] },
+			field: "criteria",
+		};
 	}
 	if (defect === "boolean without trueMeaning") {
 		return {
-			params: { mode: "boolean", question: QUESTION, context: CONTEXT, falseMeaning: FALSE_MEANING },
+			params: {
+				mode: "boolean",
+				question: QUESTION,
+				context: CONTEXT,
+				falseMeaning: FALSE_MEANING,
+			},
 			field: "trueMeaning",
 		};
 	}
 	if (defect === "missing question") {
 		return {
-			params: { mode: "boolean", context: CONTEXT, trueMeaning: TRUE_MEANING, falseMeaning: FALSE_MEANING },
+			params: {
+				mode: "boolean",
+				context: CONTEXT,
+				trueMeaning: TRUE_MEANING,
+				falseMeaning: FALSE_MEANING,
+			},
 			field: "question",
 		};
 	}
 	if (defect === "missing context") {
 		return {
-			params: { mode: "boolean", question: QUESTION, trueMeaning: TRUE_MEANING, falseMeaning: FALSE_MEANING },
+			params: {
+				mode: "boolean",
+				question: QUESTION,
+				trueMeaning: TRUE_MEANING,
+				falseMeaning: FALSE_MEANING,
+			},
 			field: "context",
 		};
 	}
@@ -378,7 +404,11 @@ when("the executor asks a different question with different material", async val
 	const w = setup(value);
 	const second = await w.pi!.callTool(
 		"jev_consult",
-		validConsult("choice", "Does the report go to stderr with the progress messages?", "The reporter uses stderr for progress."),
+		validConsult(
+			"choice",
+			"Does the report go to stderr with the progress messages?",
+			"The reporter uses stderr for progress.",
+		),
 		w.ctx,
 	);
 	w.second = second;
@@ -452,7 +482,11 @@ then("the answer neither clears it nor authorizes or blocks an effect", value =>
 
 then("the next tool call and completion do not wait for the finding", async value => {
 	const w = setup(value);
-	const blocks = await w.pi!.emit("tool_call", toolCallEvent("write", { path: "src/export.ts", content: "dry run" }), w.ctx);
+	const blocks = await w.pi!.emit(
+		"tool_call",
+		toolCallEvent("write", { path: "src/export.ts", content: "dry run" }),
+		w.ctx,
+	);
 	const stops = await w.pi!.emit("session_stop", stopEvent(), w.ctx);
 	expect(blockReason(blocks)).toBeUndefined();
 	expect(stopDecision(stops)).toBeUndefined();
@@ -509,7 +543,8 @@ then("the judge receives the submitted question, context and evidence", value =>
 	const joined = (quotes as unknown[]).join("\n");
 	const codeQuote = w.codeQuote;
 	const ownerQuote = w.ownerQuote;
-	if (codeQuote === undefined || ownerQuote === undefined) throw new Error("the submitted quotes were not recorded");
+	if (codeQuote === undefined || ownerQuote === undefined)
+		throw new Error("the submitted quotes were not recorded");
 	expect(joined).toContain(codeQuote);
 	expect(joined).toContain(ownerQuote);
 });
@@ -562,7 +597,10 @@ async function staleConsult(mutate: (state: JevState) => void): Promise<ToolOutc
 	state.requirementsApproval = { taskFingerprint: task.fingerprint, items: REQUIREMENTS };
 	const judge: Judge = async () => {
 		mutate(state);
-		return { ok: true, answers: [{ name: "consult", mode: "noul", probability: 0.9, confidence: 0.95 }] };
+		return {
+			ok: true,
+			answers: [{ name: "consult", mode: "noul", probability: 0.9, confidence: 0.95 }],
+		};
 	};
 	return consult({ judge, config: boundaryConfig() }, state, validConsult("boolean"));
 }
@@ -619,7 +657,11 @@ then("the result says there was no judgment", value => {
 
 then("ordinary work and completion remain available", async value => {
 	const w = setup(value);
-	const blocks = await w.pi!.emit("tool_call", toolCallEvent("write", { path: "src/export.ts", content: "dry run" }), w.ctx);
+	const blocks = await w.pi!.emit(
+		"tool_call",
+		toolCallEvent("write", { path: "src/export.ts", content: "dry run" }),
+		w.ctx,
+	);
 	const stops = await w.pi!.emit("session_stop", stopEvent(), w.ctx);
 	expect(blockReason(blocks)).toBeUndefined();
 	expect(stopDecision(stops)).toBeUndefined();
@@ -642,12 +684,19 @@ when("the executor performs the corresponding project change", async value => {
 	const w = setup(value);
 	w.blocks = await w.pi!.emit(
 		"tool_call",
-		toolCallEvent("write", { path: "src/export.ts", content: "if (flags.dryRun) return reportPlannedWrites();" }),
+		toolCallEvent("write", {
+			path: "src/export.ts",
+			content: "if (flags.dryRun) return reportPlannedWrites();",
+		}),
 		w.ctx,
 	);
 	await w.pi!.emit(
 		"tool_result",
-		toolResultEvent("write", { path: "src/export.ts", content: "if (flags.dryRun) return reportPlannedWrites();" }, "Wrote src/export.ts"),
+		toolResultEvent(
+			"write",
+			{ path: "src/export.ts", content: "if (flags.dryRun) return reportPlannedWrites();" },
+			"Wrote src/export.ts",
+		),
 		w.ctx,
 	);
 });

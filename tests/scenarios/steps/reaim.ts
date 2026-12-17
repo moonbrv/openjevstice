@@ -2,7 +2,12 @@ import { expect } from "bun:test";
 import { reaim } from "../../../src/activities.js";
 import { freshState, recordRecovery, registerTask, type JevState } from "../../../src/state.js";
 import type { Evidence, ToolOutcome } from "../../../src/types.js";
-import { answeringJudge, boundaryConfig, failingJudge, type FakeAnswerSource } from "../../helpers.js";
+import {
+	answeringJudge,
+	boundaryConfig,
+	failingJudge,
+	type FakeAnswerSource,
+} from "../../helpers.js";
 import { scoped } from "../registry.js";
 
 /**
@@ -60,8 +65,20 @@ given("an active development task has approved requirements and an approved plan
 	w.state.request = { text: "old course", weight: "judged" };
 	const fingerprint = w.state.task?.fingerprint ?? "";
 	w.state.requirementsApproval = { taskFingerprint: fingerprint, items: ["old obligation"] };
-	w.state.plan = { taskFingerprint: fingerprint, planUrl: "local://old-plan.md", planDigest: "old-digits" };
-	w.state.acceptance = [{ aspect: "business", revision: 0, label: "serves_business_need", approved: true, confidence: 0.9 }];
+	w.state.plan = {
+		taskFingerprint: fingerprint,
+		planUrl: "local://old-plan.md",
+		planDigest: "old-digits",
+	};
+	w.state.acceptance = [
+		{
+			aspect: "business",
+			revision: 0,
+			label: "serves_business_need",
+			approved: true,
+			confidence: 0.9,
+		},
+	];
 });
 
 given("the owner's authentic messages are recorded in session history", value => {
@@ -84,9 +101,12 @@ given("the owner history establishes a replacement at the approval floor", () =>
 	// The floor answer was set with the owner's words; nothing else to arrange.
 });
 
-when("the executor submits those exact words with matching authentic user evidence", async value => {
-	await submit(world(value));
-});
+when(
+	"the executor submits those exact words with matching authentic user evidence",
+	async value => {
+		await submit(world(value));
+	},
+);
 
 then("Jev reports the login redirect objective under a different task ID", value => {
 	const w = world(value);
@@ -233,11 +253,16 @@ then("the message does not reference a removed continuation command", value => {
 
 given("a diagnostic finding or refused submission exists", value => {
 	const w = setup(value);
-	w.hold = recordRecovery(w.state, "reaim", { interjection: "old" }, {
-		ok: false,
-		text: "Re-aim not established.",
-		details: { kind: "refusal", approved: false },
-	});
+	w.hold = recordRecovery(
+		w.state,
+		"reaim",
+		{ interjection: "old" },
+		{
+			ok: false,
+			text: "Re-aim not established.",
+			details: { kind: "refusal", approved: false },
+		},
+	);
 	w.interjection = "old course";
 	w.state.request = { text: "old course", weight: "judged" };
 	w.table.reaim = { probability: 0.2 };
@@ -320,10 +345,13 @@ then("the result is classified as a refusal of the replacement claim", value => 
 	expect(w.outcome?.details?.["kind"]).toBe("refusal");
 });
 
-then("the executor may continue the current task or submit materially different owner evidence", value => {
-	const w = world(value);
-	expect(w.outcome?.text).toContain("change the evidence");
-});
+then(
+	"the executor may continue the current task or submit materially different owner evidence",
+	value => {
+		const w = world(value);
+		expect(w.outcome?.text).toContain("change the evidence");
+	},
+);
 
 // Scenario 9 ---------------------------------------------------------------
 

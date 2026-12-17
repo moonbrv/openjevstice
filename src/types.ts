@@ -72,7 +72,14 @@ export const POLICY = {
 } as const;
 
 /** Where a submitted quote comes from; the tool schemas expose exactly these values. */
-export const EVIDENCE_KIND_VALUES = ["user", "spec", "code", "execution", "log", "documentation"] as const;
+export const EVIDENCE_KIND_VALUES = [
+	"user",
+	"spec",
+	"code",
+	"execution",
+	"log",
+	"documentation",
+] as const;
 
 export type EvidenceKind = (typeof EVIDENCE_KIND_VALUES)[number];
 
@@ -247,7 +254,6 @@ export interface AntiSlopReviewRecord {
 interface AntiSlopConfig {
 	mode: AntiSlopMode;
 }
-
 
 /** Session spend and the owner's balance snapshot; the public API exposes no balance endpoint. */
 export interface BillingConfig {

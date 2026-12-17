@@ -15,7 +15,9 @@ type KeyEnv = Record<string, string | undefined>;
 type KeyCommandRunner = (command: string) => Promise<string>;
 
 const runKeyCommand: KeyCommandRunner = async command => {
-	const { stdout } = await execFileAsync("/bin/sh", ["-c", command], { timeout: KEY_COMMAND_TIMEOUT_MS });
+	const { stdout } = await execFileAsync("/bin/sh", ["-c", command], {
+		timeout: KEY_COMMAND_TIMEOUT_MS,
+	});
 	return stdout;
 };
 

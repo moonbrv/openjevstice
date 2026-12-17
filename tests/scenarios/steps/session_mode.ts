@@ -64,7 +64,9 @@ then("the report says that diagnostics are on", value => {
 });
 
 then("it states that work never requires a Jev continuation permission", value => {
-	expect(lastMessage(setup(value), "jev.mode")).toContain("Work never requires a Jev continuation permission");
+	expect(lastMessage(setup(value), "jev.mode")).toContain(
+		"Work never requires a Jev continuation permission",
+	);
 });
 
 then("no model turn is started by the report", value => {
@@ -91,26 +93,45 @@ when("the owner runs /jev off", value => {
 	expect(lastMessage(world, "jev.mode")).toContain("Jev diagnostics are off");
 });
 
-then("Jev stops judging tool activity, source capture and workflow prompt injection for that session", async value => {
-	const world = setup(value);
-	const calls = world.fake.calls.length;
-	const judged = await world.pi.callTool("jev_consult", consultParams(), world.ctx);
-	expect(toolDetails(judged)["enabled"]).toBe(false);
-	expect(world.fake.calls.length).toBe(calls);
-	await world.pi.emit(
-		"tool_result",
-		toolResultEvent("write", { path: "src/a.ts", content: "export const a = 1;" }, "Wrote src/a.ts"),
-		world.ctx,
-	);
-	expect(world.fake.calls.length).toBe(calls);
-	const prepared = await world.pi.emit("before_agent_start", { prompt: "Continue the work", systemPrompt: ["Host policy"] }, world.ctx);
-	expect(asRecord(Array.isArray(prepared) ? prepared[0] : prepared)?.["systemPrompt"]).toEqual(["Host policy"]);
-});
+then(
+	"Jev stops judging tool activity, source capture and workflow prompt injection for that session",
+	async value => {
+		const world = setup(value);
+		const calls = world.fake.calls.length;
+		const judged = await world.pi.callTool("jev_consult", consultParams(), world.ctx);
+		expect(toolDetails(judged)["enabled"]).toBe(false);
+		expect(world.fake.calls.length).toBe(calls);
+		await world.pi.emit(
+			"tool_result",
+			toolResultEvent(
+				"write",
+				{ path: "src/a.ts", content: "export const a = 1;" },
+				"Wrote src/a.ts",
+			),
+			world.ctx,
+		);
+		expect(world.fake.calls.length).toBe(calls);
+		const prepared = await world.pi.emit(
+			"before_agent_start",
+			{ prompt: "Continue the work", systemPrompt: ["Host policy"] },
+			world.ctx,
+		);
+		expect(asRecord(Array.isArray(prepared) ? prepared[0] : prepared)?.["systemPrompt"]).toEqual([
+			"Host policy",
+		]);
+	},
+);
 
 then("a consequential project action is not refused for a missing Jev decision", async value => {
 	const world = setup(value);
 	expect(
-		blockReason(await world.pi.emit("tool_call", toolCallEvent("write", { path: "src/a.ts", content: "export const a = 2;" }), world.ctx)),
+		blockReason(
+			await world.pi.emit(
+				"tool_call",
+				toolCallEvent("write", { path: "src/a.ts", content: "export const a = 2;" }),
+				world.ctx,
+			),
+		),
 	).toBeUndefined();
 });
 
@@ -132,7 +153,11 @@ given("the owner has turned Jev diagnostics off for this session", value => {
 when("the executor calls any Jev tool", async value => {
 	const world = setup(value);
 	world.results["consult"] = await world.pi.callTool("jev_consult", consultParams(), world.ctx);
-	world.results["triage"] = await world.pi.callTool("jev_triage", { request: "Report the coverage" }, world.ctx);
+	world.results["triage"] = await world.pi.callTool(
+		"jev_triage",
+		{ request: "Report the coverage" },
+		world.ctx,
+	);
 });
 
 then("the result states that Jevstice is off and no judgment ran", value => {
@@ -231,7 +256,7 @@ given("an ordinary session with Jev loaded", value => {
 	expect(world.pi.commands.has("jev-status")).toBe(true);
 });
 
-when("extension-originated text or a tool argument says \"/jev off\" or \"аппрув\"", async value => {
+when('extension-originated text or a tool argument says "/jev off" or "аппрув"', async value => {
 	const world = setup(value);
 	await world.pi.emit("input", { source: "extension", text: "/jev off" }, world.ctx);
 	await world.pi.emit("input", { source: "extension", text: "аппрув" }, world.ctx);
@@ -240,7 +265,7 @@ when("extension-originated text or a tool argument says \"/jev off\" or \"апп
 		"jev_consult",
 		consultParams({
 			question: "Does the quoted extension message change the diagnostic mode?",
-			context: "An extension-originated message said \"/jev off\" and \"аппрув\".",
+			context: 'An extension-originated message said "/jev off" and "аппрув".',
 		}),
 		world.ctx,
 	);
@@ -257,12 +282,16 @@ then("no continuation or waiver authority is created", value => {
 	const world = setup(value);
 	expect(world.pi.commands.has("jev-continue")).toBe(false);
 	expect(world.pi.commands.has("jev-waive")).toBe(false);
-	expect(Object.keys(toolDetails(world.results["consult"])).some(key => /continuation|waiver|permit/i.test(key))).toBe(false);
+	expect(
+		Object.keys(toolDetails(world.results["consult"])).some(key =>
+			/continuation|waiver|permit/i.test(key),
+		),
+	).toBe(false);
 });
 
 then("only the registered owner command can report or switch the mode", value => {
 	const world = setup(value);
-	expect([...world.pi.commands.keys()].sort()).toEqual(["jev", "jev-status"]);
+	expect([...world.pi.commands.keys()].toSorted()).toEqual(["jev", "jev-status"]);
 });
 
 // ---------------------------------------------------------------------------
@@ -274,7 +303,11 @@ given("a project configuration file exists", async value => {
 	const dir = await fakeArtifacts({});
 	const path = join(dir, ".opencode", "jev.config.json");
 	await mkdir(join(dir, ".opencode"), { recursive: true });
-	await writeFile(path, JSON.stringify({ antiSlop: { mode: "advisory" }, billing: { balance: 10 } }, null, 2), "utf8");
+	await writeFile(
+		path,
+		JSON.stringify({ antiSlop: { mode: "advisory" }, billing: { balance: 10 } }, null, 2),
+		"utf8",
+	);
 	world.info["configDir"] = dir;
 	world.info["configPath"] = path;
 	world.info["configBytes"] = await readFile(path, "utf8");
@@ -292,7 +325,8 @@ then("the configuration file is unchanged", async value => {
 	const world = setup(value);
 	const path = world.info["configPath"];
 	const bytes = world.info["configBytes"];
-	if (typeof path !== "string") throw new Error(`the configuration path is missing: ${String(path)}`);
+	if (typeof path !== "string")
+		throw new Error(`the configuration path is missing: ${String(path)}`);
 	if (typeof bytes !== "string") throw new Error("the recorded configuration bytes are missing");
 	expect(await readFile(path, "utf8")).toBe(bytes);
 });
@@ -302,7 +336,13 @@ then("host tool permissions are unchanged", async value => {
 	expect(world.pi.commands.has("jev-continue")).toBe(false);
 	expect(world.pi.commands.has("jev-waive")).toBe(false);
 	expect(
-		blockReason(await world.pi.emit("tool_call", toolCallEvent("write", { path: "src/a.ts", content: "export const a = 1;" }), world.ctx)),
+		blockReason(
+			await world.pi.emit(
+				"tool_call",
+				toolCallEvent("write", { path: "src/a.ts", content: "export const a = 1;" }),
+				world.ctx,
+			),
+		),
 	).toBeUndefined();
 });
 
@@ -338,7 +378,11 @@ when("both sessions continue working", async value => {
 	const world = setup(value);
 	world.table["consult"] = { probability: 0.9 };
 	world.results["first"] = await world.pi.callTool("jev_consult", consultParams(), world.ctx);
-	world.results["second"] = await world.pi.callTool("jev_consult", consultParams(), world.secondCtx!);
+	world.results["second"] = await world.pi.callTool(
+		"jev_consult",
+		consultParams(),
+		world.secondCtx!,
+	);
 });
 
 then("only the first session has checks off", value => {
@@ -396,7 +440,13 @@ then("it does not approve or block work in the new mode", async value => {
 	expect(toolDetails(world.results["pending"])["approved"]).not.toBe(true);
 	expect(toolDetails(world.results["pending"])["kind"]).not.toBe("passed");
 	expect(
-		blockReason(await world.pi.emit("tool_call", toolCallEvent("write", { path: "src/a.ts", content: "export const a = 1;" }), world.ctx)),
+		blockReason(
+			await world.pi.emit(
+				"tool_call",
+				toolCallEvent("write", { path: "src/a.ts", content: "export const a = 1;" }),
+				world.ctx,
+			),
+		),
 	).toBeUndefined();
 	expect(stopDecision(await world.pi.emit("session_stop", stopEvent(), world.ctx))).toBeUndefined();
 });
@@ -511,20 +561,23 @@ given("a strict supervised run is active", async value => {
 	expect((state.findings ?? []).length).toBe(1);
 });
 
-then("strict roots, effect permissions, resource limits and containment remain in force", async value => {
-	const world = setup(value);
-	const log = world.strict!.log;
-	const before = log.length;
-	const results = await world.pi.emit(
-		"tool_call",
-		toolCallEvent("write", { path: "src/a.ts", content: "export const a = 1;" }),
-		world.ctx,
-	);
-	expect(blockReason(results)).toBeUndefined();
-	expect(log.length).toBeGreaterThan(before);
-	expect(log).toContain("beforeTool");
-	expect(log).toContain("admit");
-});
+then(
+	"strict roots, effect permissions, resource limits and containment remain in force",
+	async value => {
+		const world = setup(value);
+		const log = world.strict!.log;
+		const before = log.length;
+		const results = await world.pi.emit(
+			"tool_call",
+			toolCallEvent("write", { path: "src/a.ts", content: "export const a = 1;" }),
+			world.ctx,
+		);
+		expect(blockReason(results)).toBeUndefined();
+		expect(log.length).toBeGreaterThan(before);
+		expect(log).toContain("beforeTool");
+		expect(log).toContain("admit");
+	},
+);
 
 then("the run's durable safety records are not discarded", value => {
 	const world = setup(value);
@@ -583,7 +636,10 @@ then("it does not resume checks while the mode is off", async value => {
 	world.table["consult"] = { probability: 0.5 };
 	const result = await world.pi.callTool(
 		"jev_consult",
-		consultParams({ question: "Is the recorded report current?", context: "The report was recorded after the mode switch." }),
+		consultParams({
+			question: "Is the recorded report current?",
+			context: "The report was recorded after the mode switch.",
+		}),
 		world.ctx,
 	);
 	expect(toolDetails(result)["enabled"]).toBe(false);

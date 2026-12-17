@@ -59,18 +59,36 @@ const CLAIM = {
 	text: "The agreement takes effect on 1 January 2027.",
 	kind: "fact",
 	evidence: [
-		{ kind: "documentation", quote: "Commencement: 1 January 2027.", source: "contract", sourceClass: "reputable_secondary" },
+		{
+			kind: "documentation",
+			quote: "Commencement: 1 January 2027.",
+			source: "contract",
+			sourceClass: "reputable_secondary",
+		},
 	],
 };
 const REFUTED = {
 	text: "The supplier must deliver within 30 days.",
 	kind: "fact",
-	evidence: [{ kind: "documentation", quote: "Delivery is due within 14 days.", source: "contract", sourceClass: "official" }],
+	evidence: [
+		{
+			kind: "documentation",
+			quote: "Delivery is due within 14 days.",
+			source: "contract",
+			sourceClass: "official",
+		},
+	],
 };
 const UNSETTLED = {
 	text: "The supplier is therefore liable for delay.",
 	kind: "fact",
-	evidence: [{ kind: "documentation", quote: "The contract leaves liability undecided.", sourceClass: "primary" }],
+	evidence: [
+		{
+			kind: "documentation",
+			quote: "The contract leaves liability undecided.",
+			sourceClass: "primary",
+		},
+	],
 };
 
 /** One refuted claim under the id the scenario needs; its question is `claim_<n>`. */
@@ -239,7 +257,10 @@ function inferencesOf(outcome: ToolOutcome | undefined): Record<string, unknown>
 	return listOf(detailsOf(outcome), "inferences");
 }
 
-function findingByKind(outcome: ToolOutcome | undefined, kind: string): Record<string, unknown> | undefined {
+function findingByKind(
+	outcome: ToolOutcome | undefined,
+	kind: string,
+): Record<string, unknown> | undefined {
 	return findingsOf(outcome).find(finding => finding["kind"] === kind);
 }
 
@@ -287,11 +308,7 @@ then("an internal code change or internal note is refused as out of scope", asyn
 	const internal = freshState();
 	registerTask(internal, "Change the parser", false);
 	const callsBefore = w.fake?.calls.length ?? 0;
-	const refused = await antiSlop(
-		{ judge: getFake(w).judge, config: w.config },
-		internal,
-		w.params,
-	);
+	const refused = await antiSlop({ judge: getFake(w).judge, config: w.config }, internal, w.params);
 	expect(refused.ok).toBe(false);
 	expect(refused.text).toContain("external deliverable");
 	expect(refused.text).toContain("none is in scope");
@@ -312,7 +329,9 @@ given("triage's external answer is below the confidence floor", value => {
 
 when("the task is registered", async value => {
 	const w = setup(value);
-	const triaged = await triage({ judge: getFake(w).judge, config: w.config }, w.state, { request: REQUEST });
+	const triaged = await triage({ judge: getFake(w).judge, config: w.config }, w.state, {
+		request: REQUEST,
+	});
 	w.triage = triaged;
 	expect(triaged.ok).toBe(true);
 	expect(w.state.task).toBeDefined();
@@ -380,11 +399,17 @@ given("an external artifact review records a blocker finding in advisory mode", 
 	const fake = answeringJudge(w.table);
 	const pi = fakePi();
 	const ctx = fakeCtx({ sessionId: "anti-slop-advisory" });
-	createJevController({ judge: fake.judge, config: boundaryConfig(), zod: fakeZod() }).register(pi.api);
+	createJevController({ judge: fake.judge, config: boundaryConfig(), zod: fakeZod() }).register(
+		pi.api,
+	);
 	w.pi = pi;
 	w.ctx = asRecord(ctx);
 	await pi.emit("before_agent_start", { reason: "prompt", prompt: REQUEST }, ctx);
-	await pi.emit("tool_result", toolResultEvent("read", { path: CLAIM.evidence[0]!.source }, CLAIM.evidence[0]!.quote), ctx);
+	await pi.emit(
+		"tool_result",
+		toolResultEvent("read", { path: CLAIM.evidence[0]!.source }, CLAIM.evidence[0]!.quote),
+		ctx,
+	);
 	const triaged = await pi.callTool("jev_triage", { request: REQUEST }, ctx);
 	expect(toolText(triaged)).toContain("External deliverable");
 	const reviewed = await pi.callTool("jev_anti_slop", submission(), ctx);
@@ -461,8 +486,18 @@ when("the review is validated", async value => {
 								: defect === "empty rules for an unsupported language"
 									? { ...base, language: "French", rules: [] }
 									: defect === "a claim that does not occur in the artifact"
-										? { ...base, claims: [{ ...CLAIM, text: "A sentence absent from the artifact." }], inferences: [] }
-										: { ...base, claims: [{ ...CLAIM, evidence: [{ ...CLAIM.evidence[0], sourceClass: "blog" }] }], inferences: [] };
+										? {
+												...base,
+												claims: [{ ...CLAIM, text: "A sentence absent from the artifact." }],
+												inferences: [],
+											}
+										: {
+												...base,
+												claims: [
+													{ ...CLAIM, evidence: [{ ...CLAIM.evidence[0], sourceClass: "blog" }] },
+												],
+												inferences: [],
+											};
 	const outcome = await antiSlop(deps(w), w.state, invalid);
 	w.params = invalid;
 	w.outcomes = [outcome];
@@ -576,7 +611,10 @@ then("malformed supplied rules remain invalid", async value => {
 given("a factual claim quotes evidence that supports it at the floor", value => {
 	const w = setup(value);
 	external(w);
-	w.params = submission({ claims: [CLAIM, refutedClaim("claim-2"), { id: "claim-3", ...UNSETTLED }], inferences: [] });
+	w.params = submission({
+		claims: [CLAIM, refutedClaim("claim-2"), { id: "claim-3", ...UNSETTLED }],
+		inferences: [],
+	});
 	w.table.claim_1 = { label: "supported", confidence: 0.95 };
 	w.table.claim_2 = { label: "refuted", confidence: 0.95 };
 	w.table.claim_3 = { label: "not_enough_info", confidence: 0.95 };
@@ -632,7 +670,14 @@ given("a claim has {string}", (value, problem) => {
 					id: "claim-1",
 					text: CLAIM.text,
 					kind: "fact",
-					evidence: [{ kind: "documentation", quote: CLAIM.text, source: "the executor", sourceClass: "official" }],
+					evidence: [
+						{
+							kind: "documentation",
+							quote: CLAIM.text,
+							source: "the executor",
+							sourceClass: "official",
+						},
+					],
 				};
 	w.params = submission({ claims: [claim], inferences: [] });
 });
@@ -679,7 +724,12 @@ given("a claim is supported at the floor by an anonymous source", value => {
 				text: CLAIM.text,
 				kind: "fact",
 				evidence: [
-					{ kind: "documentation", quote: w.evidenceQuote, source: "survey", sourceClass: "anonymous" },
+					{
+						kind: "documentation",
+						quote: w.evidenceQuote,
+						source: "survey",
+						sourceClass: "anonymous",
+					},
 				],
 			},
 		],
@@ -816,8 +866,10 @@ given("a large artifact is split into bounded fragments", value => {
 	const w = setup(value);
 	external(w);
 	const first = "The agreement takes effect on 1 January 2027.";
-	const second = "This section explains how the argument is organized and what the reader should feel.";
-	const third = "See Section 4 for the delivery deadline. The supplier must deliver within 30 days.";
+	const second =
+		"This section explains how the argument is organized and what the reader should feel.";
+	const third =
+		"See Section 4 for the delivery deadline. The supplier must deliver within 30 days.";
 	w.params = submission({
 		artifact: [first, second, third].join("\n\n"),
 		rules: [
@@ -852,7 +904,9 @@ then("a fragment outside the declared language is a blocker language_mismatch", 
 
 then("a violated rule quotes the submitted rule line and uses its declared severity", value => {
 	const w = world(value);
-	const violations = findingsOf(w.outcome).filter(finding => finding["kind"] === "register_violation");
+	const violations = findingsOf(w.outcome).filter(
+		finding => finding["kind"] === "register_violation",
+	);
 	const warning = violations.find(finding => finding["rule"] === RULE_LINE);
 	const blocker = violations.find(finding => finding["rule"] === SECOND_RULE_LINE);
 	expect(warning?.["severity"]).toBe("warning");
@@ -860,16 +914,19 @@ then("a violated rule quotes the submitted rule line and uses its declared sever
 	expect(violations).toHaveLength(2);
 });
 
-then("meta-text is a blocker meta_text while repetition or off-topic material is a warning", value => {
-	const w = world(value);
-	const meta = findingByKind(w.outcome, "meta_text");
-	expect(meta?.["severity"]).toBe("blocker");
-	expect(meta?.["target"]).toBe("fragment-2");
-	const redundant = findingByKind(w.outcome, "redundant_material");
-	expect(redundant?.["severity"]).toBe("warning");
-	expect(redundant?.["target"]).toBe("fragment-3");
-	expect(redundant?.["verdict"]).toBe("off_topic");
-});
+then(
+	"meta-text is a blocker meta_text while repetition or off-topic material is a warning",
+	value => {
+		const w = world(value);
+		const meta = findingByKind(w.outcome, "meta_text");
+		expect(meta?.["severity"]).toBe("blocker");
+		expect(meta?.["target"]).toBe("fragment-2");
+		const redundant = findingByKind(w.outcome, "redundant_material");
+		expect(redundant?.["severity"]).toBe("warning");
+		expect(redundant?.["target"]).toBe("fragment-3");
+		expect(redundant?.["verdict"]).toBe("off_topic");
+	},
+);
 
 then("functional cross-references in operative content are not treated as meta-text", value => {
 	const w = world(value);
@@ -877,7 +934,9 @@ then("functional cross-references in operative content are not treated as meta-t
 		finding => finding["kind"] === "meta_text" && finding["target"] === "fragment-3",
 	);
 	expect(metaOnOperative).toBeUndefined();
-	const metaQuestion = (getFake(w).calls[0]?.questions ?? []).find(question => question.name === "meta_3");
+	const metaQuestion = (getFake(w).calls[0]?.questions ?? []).find(
+		question => question.name === "meta_3",
+	);
 	expect(metaQuestion?.instructions).toContain("See Section 4 for the delivery deadline");
 	expect(metaQuestion?.instructions).toContain("functional cross-reference");
 });
@@ -891,7 +950,10 @@ given("an artifact, rule set, claim set or question batch exceeds its configured
 
 when("the review is submitted", async value => {
 	const w = setup(value);
-	const manyFragments = Array.from({ length: 12 }, (_, index) => `Paragraph ${index + 1}. ${ARTIFACT}`).join("\n\n");
+	const manyFragments = Array.from(
+		{ length: 12 },
+		(_, index) => `Paragraph ${index + 1}. ${ARTIFACT}`,
+	).join("\n\n");
 	const oversized: Record<string, unknown>[] = [
 		submission({ artifact: "x".repeat(16001) }),
 		submission({
@@ -931,7 +993,13 @@ when("the review is submitted", async value => {
 	w.table.claim_1 = { label: "supported", confidence: 0.95 };
 	await run(w, submission({ part: { index: 1, total: 2 } }));
 	w.statuses.push(antiSlopStatus(w.state, antiSlopScope(w.state)!));
-	await run(w, submission({ artifact: `${ARTIFACT} Delivery is monitored weekly.`, part: { index: 2, total: 2 } }));
+	await run(
+		w,
+		submission({
+			artifact: `${ARTIFACT} Delivery is monitored weekly.`,
+			part: { index: 2, total: 2 },
+		}),
+	);
 	w.statuses.push(antiSlopStatus(w.state, antiSlopScope(w.state)!));
 });
 
@@ -955,13 +1023,16 @@ then("no prefix is reviewed as though it were the whole artifact", value => {
 	}
 });
 
-then("a multi-part artifact is complete only when every declared part at the current content is reviewed", value => {
-	const w = world(value);
-	expect(w.statuses[0]?.complete).toBe(false);
-	expect(w.statuses[0]?.missing).toEqual([2]);
-	expect(w.statuses[1]?.complete).toBe(true);
-	expect(w.statuses[1]?.missing).toEqual([]);
-});
+then(
+	"a multi-part artifact is complete only when every declared part at the current content is reviewed",
+	value => {
+		const w = world(value);
+		expect(w.statuses[0]?.complete).toBe(false);
+		expect(w.statuses[0]?.missing).toEqual([2]);
+		expect(w.statuses[1]?.complete).toBe(true);
+		expect(w.statuses[1]?.missing).toEqual([]);
+	},
+);
 
 // Scenario 13 --------------------------------------------------------------
 
@@ -1039,7 +1110,10 @@ when("the same artifact, language, register and rules are reviewed again", async
 	expect(clean.ok).toBe(true);
 	const scope = antiSlopScope(other)!;
 	const sameTask = antiSlopStatus(other, scope).complete;
-	const otherTask = antiSlopStatus(other, { ...scope, taskFingerprint: "a-different-task" }).complete;
+	const otherTask = antiSlopStatus(other, {
+		...scope,
+		taskFingerprint: "a-different-task",
+	}).complete;
 	recordAction(other, { tool: "write", target: "memo.md", excerpt: "wrote the memo" });
 	const otherRevision = antiSlopStatus(other, antiSlopScope(other)!).complete;
 	w.crossScope = { sameTask, otherTask, otherRevision };
@@ -1080,7 +1154,11 @@ given("the judge is unavailable or an answer falls below the anti-slop floor", v
 
 when("the review result is returned", async value => {
 	const w = setup(value);
-	const unavailable = await antiSlop({ judge: failingJudge("offline"), config: w.config }, w.state, w.params);
+	const unavailable = await antiSlop(
+		{ judge: failingJudge("offline"), config: w.config },
+		w.state,
+		w.params,
+	);
 	w.attempts.push(unavailable);
 	quiet(w);
 	w.table.claim_1 = { label: "supported", confidence: 0.95 };
@@ -1097,19 +1175,24 @@ then("no review part is recorded as complete", value => {
 	expect(antiSlopStatus(w.state, scope!).complete).toBe(false);
 });
 
-then("unresolved items remain unverified without discarding a separately supported claim", value => {
-	const w = world(value);
-	expect(w.attempts[0]?.text).toContain("No judge decision exists");
-	expect(w.attempts[1]?.text).toContain("inconclusive");
-	expect(w.attempts[1]?.details?.["uncertain"]).toEqual(
-		expect.arrayContaining([expect.stringContaining("inference inference-1")]),
-	);
-	expect(listOf(detailsOf(w.attempts[1]), "claims")).toMatchObject([{ id: "claim-1", trust: "trusted" }]);
-	const inferences = listOf(detailsOf(w.attempts[1]), "inferences");
-	expect(inferences).toHaveLength(1);
-	expect(inferences[0]?.["trust"]).toBe("unverified");
-	expect(inferences[0]?.["status"]).toBe("unresolved");
-});
+then(
+	"unresolved items remain unverified without discarding a separately supported claim",
+	value => {
+		const w = world(value);
+		expect(w.attempts[0]?.text).toContain("No judge decision exists");
+		expect(w.attempts[1]?.text).toContain("inconclusive");
+		expect(w.attempts[1]?.details?.["uncertain"]).toEqual(
+			expect.arrayContaining([expect.stringContaining("inference inference-1")]),
+		);
+		expect(listOf(detailsOf(w.attempts[1]), "claims")).toMatchObject([
+			{ id: "claim-1", trust: "trusted" },
+		]);
+		const inferences = listOf(detailsOf(w.attempts[1]), "inferences");
+		expect(inferences).toHaveLength(1);
+		expect(inferences[0]?.["trust"]).toBe("unverified");
+		expect(inferences[0]?.["status"]).toBe("unresolved");
+	},
+);
 
 then("the whole review is not trusted or approved", value => {
 	const w = world(value);
@@ -1169,7 +1252,12 @@ when("one part is submitted again with changed artifact bytes", async value => {
 	w.table.claim_1 = { label: "refuted", confidence: 0.95 };
 	const outcome = await run(
 		w,
-		submission({ artifact: changed, claims: [refutedClaim("claim-1")], inferences: [], part: { index: 1, total: 2 } }),
+		submission({
+			artifact: changed,
+			claims: [refutedClaim("claim-1")],
+			inferences: [],
+			part: { index: 1, total: 2 },
+		}),
 	);
 	w.afterPartOneDigest = sha256(changed);
 	w.newPartOneFinding = String(findingByKind(outcome, "contradicted_claim")?.["id"]);
@@ -1209,7 +1297,11 @@ given("the review records a blocker finding", async value => {
 	expect(blocker).toBeDefined();
 	w.findingIds = [String(blocker?.["id"])];
 	const pi = fakePi();
-	createJevController({ judge: answeringJudge({}).judge, config: boundaryConfig(), zod: fakeZod() }).register(pi.api);
+	createJevController({
+		judge: answeringJudge({}).judge,
+		config: boundaryConfig(),
+		zod: fakeZod(),
+	}).register(pi.api);
 	w.pi = pi;
 	w.commandNames = [...pi.commands.keys()];
 	w.toolNames = [...pi.tools.keys()];
@@ -1310,7 +1402,12 @@ when("a delivery invocation is admitted", async value => {
 	const outside = await actionCheck(
 		{ judge: answeringJudge(table).judge, config: w.config },
 		structuredClone(w.state),
-		{ tool: "send_email", target: "the client", change: ARTIFACT, callId: "deliver-outside-authority" },
+		{
+			tool: "send_email",
+			target: "the client",
+			change: ARTIFACT,
+			callId: "deliver-outside-authority",
+		},
 	);
 	table.within_authority = { probability: 0.99 };
 	table.reviewed_delivery = { probability: 0.01 };

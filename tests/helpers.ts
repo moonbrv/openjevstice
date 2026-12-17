@@ -63,21 +63,36 @@ export function answeringJudge(table: Record<string, FakeAnswerSource>): FakeJud
 			const spec =
 				(typeof source === "function" ? source(question) : source) ??
 				(question.name === "external_deliverable" ? { probability: 0 } : undefined);
-			if (spec === undefined) return { ok: false, kind: "unusable", problem: `no fake answer for '${question.name}'` };
+			if (spec === undefined)
+				return { ok: false, kind: "unusable", problem: `no fake answer for '${question.name}'` };
 			const confidence = spec.confidence ?? 0.95;
 			if (question.mode === "choice") {
 				const label = spec.label;
 				if (label === undefined || question.options?.[label] === undefined) {
-					return { ok: false, kind: "unusable", problem: `fake label '${label ?? "(none)"}' was not offered for '${question.name}'` };
+					return {
+						ok: false,
+						kind: "unusable",
+						problem: `fake label '${label ?? "(none)"}' was not offered for '${question.name}'`,
+					};
 				}
 				answers.push({ name: question.name, mode: "choice", label, confidence });
 				continue;
 			}
 			if (question.mode === "score") {
-				answers.push({ name: question.name, mode: "score", score: spec.score ?? spec.probability ?? 0, confidence });
+				answers.push({
+					name: question.name,
+					mode: "score",
+					score: spec.score ?? spec.probability ?? 0,
+					confidence,
+				});
 				continue;
 			}
-			answers.push({ name: question.name, mode: "noul", probability: spec.probability ?? 0, confidence });
+			answers.push({
+				name: question.name,
+				mode: "noul",
+				probability: spec.probability ?? 0,
+				confidence,
+			});
 		}
 		return { ok: true, answers };
 	};
@@ -207,7 +222,14 @@ export function toolDetails(result: unknown): Record<string, unknown> {
 }
 
 /** A host context with a session id and an artifact root. */
-export function fakeCtx(options: { artifactsDir?: string | null; sessionId?: string; setStatus?: (key: string, text: string | undefined) => void; agent?: { kind: "main" | "sub"; id: string; name: string } } = {}): unknown {
+export function fakeCtx(
+	options: {
+		artifactsDir?: string | null;
+		sessionId?: string;
+		setStatus?: (key: string, text: string | undefined) => void;
+		agent?: { kind: "main" | "sub"; id: string; name: string };
+	} = {},
+): unknown {
 	return {
 		ui: { notify: () => {}, setStatus: options.setStatus },
 		sessionManager: {
@@ -228,7 +250,9 @@ export interface SwitchableHost {
 	switchTo(next: { artifactsDir?: string | null; sessionId?: string }): void;
 }
 
-export function switchableCtx(options: { artifactsDir?: string | null; sessionId?: string } = {}): SwitchableHost {
+export function switchableCtx(
+	options: { artifactsDir?: string | null; sessionId?: string } = {},
+): SwitchableHost {
 	let artifactsDir = options.artifactsDir ?? null;
 	let sessionId = options.sessionId ?? "session-1";
 	const ctx = {
@@ -261,7 +285,12 @@ export function toolCallEvent(toolName: string, input: unknown): unknown {
 	return { type: "tool_call", toolCallId: `call-${toolName}`, toolName, input };
 }
 
-export function toolResultEvent(toolName: string, input: unknown, text: string, isError = false): unknown {
+export function toolResultEvent(
+	toolName: string,
+	input: unknown,
+	text: string,
+	isError = false,
+): unknown {
 	return {
 		type: "tool_result",
 		toolCallId: `call-${toolName}`,
@@ -273,7 +302,13 @@ export function toolResultEvent(toolName: string, input: unknown, text: string, 
 }
 
 export function stopEvent(): unknown {
-	return { type: "session_stop", messages: [], turn_id: 1, session_id: "session-1", stop_hook_active: false };
+	return {
+		type: "session_stop",
+		messages: [],
+		turn_id: 1,
+		session_id: "session-1",
+		stop_hook_active: false,
+	};
 }
 
 /** The first returned gate result that blocks, or undefined when no handler blocked. */
@@ -292,7 +327,8 @@ export function blockReason(results: readonly unknown[]): string | undefined {
 export function stopDecision(results: readonly unknown[]): string | undefined {
 	for (const result of results) {
 		const record = asRecord(result);
-		if (record?.["decision"] === "block") return typeof record["reason"] === "string" ? record["reason"] : "";
+		if (record?.["decision"] === "block")
+			return typeof record["reason"] === "string" ? record["reason"] : "";
 	}
 	return undefined;
 }

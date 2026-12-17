@@ -9,7 +9,14 @@
  * workflow approvals, permissions or execution authority.
  */
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import {
+	lstatSync,
+	mkdirSync,
+	readFileSync,
+	readdirSync,
+	realpathSync,
+	writeFileSync,
+} from "node:fs";
 import type { Stats } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
@@ -37,7 +44,10 @@ interface StoredRecord extends ContextSource {
 	version: 1;
 }
 
-type RecordIdentity = Pick<ContextSource, "kind" | "sessionId" | "origin" | "digest" | "source" | "approval" | "sequence">;
+type RecordIdentity = Pick<
+	ContextSource,
+	"kind" | "sessionId" | "origin" | "digest" | "source" | "approval" | "sequence"
+>;
 
 const RECORD_VERSION = 1;
 const RECORD_SUFFIX = ".json";
@@ -55,7 +65,15 @@ const RECORD_KEYS: Record<string, true> = {
 	approval: true,
 	sequence: true,
 };
-const REQUIRED_KEYS = ["version", "id", "kind", "sessionId", "content", "digest", "origin"] as const;
+const REQUIRED_KEYS = [
+	"version",
+	"id",
+	"kind",
+	"sessionId",
+	"content",
+	"digest",
+	"origin",
+] as const;
 const INPUT_KEYS: Record<string, true> = {
 	kind: true,
 	sessionId: true,
@@ -84,9 +102,12 @@ const failWith = (action: string, path: string, error: unknown): never => {
 
 const sha256 = (value: string): string => createHash("sha256").update(value, "utf8").digest("hex");
 
-const isKind = (value: unknown): value is ContextSource["kind"] => value === "owner" || value === "requirements" || value === "plan";
-const isOrigin = (value: unknown): value is ContextSource["origin"] => value === "interactive" || value === "rpc" || value === "prompt" || value === "judge_approved";
-const isSequence = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+const isKind = (value: unknown): value is ContextSource["kind"] =>
+	value === "owner" || value === "requirements" || value === "plan";
+const isOrigin = (value: unknown): value is ContextSource["origin"] =>
+	value === "interactive" || value === "rpc" || value === "prompt" || value === "judge_approved";
+const isSequence = (value: unknown): value is number =>
+	typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
 /** The record identifier binds content (through the digest) and the complete provenance metadata. */
 const recordId = (identity: RecordIdentity): string => {
@@ -168,10 +189,15 @@ const toSource = (record: StoredRecord): ContextSource => {
 	return source;
 };
 
-const optionalText = (parsed: Record<string, unknown>, field: string, id: string): string | undefined => {
+const optionalText = (
+	parsed: Record<string, unknown>,
+	field: string,
+	id: string,
+): string | undefined => {
 	const value = parsed[field];
 	if (value === undefined) return undefined;
-	if (typeof value !== "string" || value.length === 0) fail(`record ${id} field ${field} must be a non-empty string`);
+	if (typeof value !== "string" || value.length === 0)
+		fail(`record ${id} field ${field} must be a non-empty string`);
 	return value;
 };
 
@@ -187,41 +213,62 @@ const parseRecord = (bytes: string, id: string): Record<string, unknown> => {
 	try {
 		parsed = JSON.parse(bytes);
 	} catch (error) {
-		return fail(`record ${id} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`);
+		return fail(
+			`record ${id} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+		);
 	}
-	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) fail(`record ${id} is not a JSON object`);
+	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+		fail(`record ${id} is not a JSON object`);
 	return parsed as Record<string, unknown>;
 };
 
 /** Re-derive every identity field from the stored record; any discrepancy is a corrupt entry. */
 const verifyRecord = (parsed: Record<string, unknown>, expectedId: string): StoredRecord => {
 	for (const key of Object.keys(parsed)) {
-		if (RECORD_KEYS[key] !== true) fail(`record ${expectedId} has unknown field ${JSON.stringify(key)}; allowed fields: ${Object.keys(RECORD_KEYS).join(", ")}`);
+		if (RECORD_KEYS[key] !== true)
+			fail(
+				`record ${expectedId} has unknown field ${JSON.stringify(key)}; allowed fields: ${Object.keys(RECORD_KEYS).join(", ")}`,
+			);
 	}
 	for (const key of REQUIRED_KEYS) {
-		if (!Object.prototype.hasOwnProperty.call(parsed, key)) fail(`record ${expectedId} is missing required field ${key}`);
+		if (!Object.prototype.hasOwnProperty.call(parsed, key))
+			fail(`record ${expectedId} is missing required field ${key}`);
 	}
 	if (parsed.version !== RECORD_VERSION) {
-		fail(`record ${expectedId} has version ${JSON.stringify(parsed.version)}; this build reads version ${RECORD_VERSION}`);
+		fail(
+			`record ${expectedId} has version ${JSON.stringify(parsed.version)}; this build reads version ${RECORD_VERSION}`,
+		);
 	}
 
 	const id = parsed.id;
-	if (typeof id !== "string" || !HEX_ID.test(id)) fail(`record ${expectedId} has an invalid id: expected 64 lowercase hex characters`);
+	if (typeof id !== "string" || !HEX_ID.test(id))
+		fail(`record ${expectedId} has an invalid id: expected 64 lowercase hex characters`);
 	if (id !== expectedId) fail(`record ${id} does not match requested source ${expectedId}`);
 
 	const kind = parsed.kind;
 	if (!isKind(kind)) fail(`record ${id} kind is invalid: expected owner, requirements or plan`);
 	const origin = parsed.origin;
-	if (!isOrigin(origin)) fail(`record ${id} origin is invalid: expected interactive, rpc, prompt or judge_approved`);
+	if (!isOrigin(origin))
+		fail(`record ${id} origin is invalid: expected interactive, rpc, prompt or judge_approved`);
 	const sessionId = parsed.sessionId;
-	if (typeof sessionId !== "string" || sessionId.length === 0) fail(`record ${id} sessionId must be a non-empty string`);
+	if (typeof sessionId !== "string" || sessionId.length === 0)
+		fail(`record ${id} sessionId must be a non-empty string`);
 	const content = parsed.content;
 	if (typeof content !== "string") fail(`record ${id} content must be a string`);
 	const digest = parsed.digest;
-	if (typeof digest !== "string" || !HEX_ID.test(digest)) fail(`record ${id} digest must be 64 lowercase hex characters`);
+	if (typeof digest !== "string" || !HEX_ID.test(digest))
+		fail(`record ${id} digest must be 64 lowercase hex characters`);
 	if (sha256(content) !== digest) fail(`record ${id} content does not match its digest`);
 
-	const record: StoredRecord = { version: RECORD_VERSION, id, kind, sessionId, content, digest, origin };
+	const record: StoredRecord = {
+		version: RECORD_VERSION,
+		id,
+		kind,
+		sessionId,
+		content,
+		digest,
+		origin,
+	};
 	const source = optionalText(parsed, "source", id);
 	const approval = optionalText(parsed, "approval", id);
 	const sequence = optionalSequence(parsed, id);
@@ -233,7 +280,8 @@ const verifyRecord = (parsed: Record<string, unknown>, expectedId: string): Stor
 };
 
 const sourceId = (id: unknown): string => {
-	if (typeof id !== "string" || !HEX_ID.test(id)) fail(`invalid context source id ${JSON.stringify(id)}: expected 64 lowercase hex characters`);
+	if (typeof id !== "string" || !HEX_ID.test(id))
+		fail(`invalid context source id ${JSON.stringify(id)}: expected 64 lowercase hex characters`);
 	return id;
 };
 
@@ -265,17 +313,29 @@ const readDirectory = (dir: string): string[] => {
 };
 
 const validateInput = (input: Omit<ContextSource, "id" | "digest">): void => {
-	if (typeof input !== "object" || input === null || Array.isArray(input)) fail("put requires an object describing one context source");
+	if (typeof input !== "object" || input === null || Array.isArray(input))
+		fail("put requires an object describing one context source");
 	for (const key of Object.keys(input)) {
-		if (INPUT_KEYS[key] !== true) fail(`put input has unexpected field ${JSON.stringify(key)}; allowed fields: ${Object.keys(INPUT_KEYS).join(", ")}`);
+		if (INPUT_KEYS[key] !== true)
+			fail(
+				`put input has unexpected field ${JSON.stringify(key)}; allowed fields: ${Object.keys(INPUT_KEYS).join(", ")}`,
+			);
 	}
 	if (!isKind(input.kind)) fail("put input kind is invalid: expected owner, requirements or plan");
-	if (!isOrigin(input.origin)) fail("put input origin is invalid: expected interactive, rpc, prompt or judge_approved");
-	if (typeof input.sessionId !== "string" || input.sessionId.length === 0) fail("put input sessionId must be a non-empty string");
+	if (!isOrigin(input.origin))
+		fail("put input origin is invalid: expected interactive, rpc, prompt or judge_approved");
+	if (typeof input.sessionId !== "string" || input.sessionId.length === 0)
+		fail("put input sessionId must be a non-empty string");
 	if (typeof input.content !== "string") fail("put input content must be a string");
-	if (input.source !== undefined && (typeof input.source !== "string" || input.source.length === 0)) fail("put input source must be a non-empty string");
-	if (input.approval !== undefined && (typeof input.approval !== "string" || input.approval.length === 0)) fail("put input approval must be a non-empty string");
-	if (input.sequence !== undefined && !isSequence(input.sequence)) fail("put input sequence must be a non-negative safe integer");
+	if (input.source !== undefined && (typeof input.source !== "string" || input.source.length === 0))
+		fail("put input source must be a non-empty string");
+	if (
+		input.approval !== undefined &&
+		(typeof input.approval !== "string" || input.approval.length === 0)
+	)
+		fail("put input approval must be a non-empty string");
+	if (input.sequence !== undefined && !isSequence(input.sequence))
+		fail("put input sequence must be a non-negative safe integer");
 };
 
 const buildRecord = (input: Omit<ContextSource, "id" | "digest">): StoredRecord => {
@@ -309,14 +369,17 @@ const buildRecord = (input: Omit<ContextSource, "id" | "digest">): StoredRecord 
 const compareRecords = (left: StoredRecord, right: StoredRecord): number => {
 	if (left.sessionId !== right.sessionId) return left.sessionId < right.sessionId ? -1 : 1;
 	if (left.sequence !== undefined && right.sequence !== undefined) {
-		return left.sequence === right.sequence ? compareIds(left, right) : left.sequence - right.sequence;
+		return left.sequence === right.sequence
+			? compareIds(left, right)
+			: left.sequence - right.sequence;
 	}
 	if (left.sequence !== undefined) return -1;
 	if (right.sequence !== undefined) return 1;
 	return compareIds(left, right);
 };
 
-const compareIds = (left: StoredRecord, right: StoredRecord): number => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+const compareIds = (left: StoredRecord, right: StoredRecord): number =>
+	left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
 
 /** Create the archive rooted at `cwd`; all operations are synchronous and fail with an explicit Error. */
 export const createContextArchive = (cwd: string): ContextArchive => {
@@ -350,7 +413,10 @@ export const createContextArchive = (cwd: string): ContextArchive => {
 		const records: StoredRecord[] = [];
 		for (const name of readDirectory(dir)) {
 			if (name === ".DS_Store") continue;
-			if (!name.endsWith(RECORD_SUFFIX)) fail(`archive entry ${JSON.stringify(name)} is not a context record: expected <64 lowercase hex>${RECORD_SUFFIX}`);
+			if (!name.endsWith(RECORD_SUFFIX))
+				fail(
+					`archive entry ${JSON.stringify(name)} is not a context record: expected <64 lowercase hex>${RECORD_SUFFIX}`,
+				);
 			const id = name.slice(0, -RECORD_SUFFIX.length);
 			seen.add(id);
 			const loaded = readRecord(dir, id, recordCache.get(id));
@@ -358,7 +424,7 @@ export const createContextArchive = (cwd: string): ContextArchive => {
 			records.push(loaded.record);
 		}
 		for (const key of recordCache.keys()) if (!seen.has(key)) recordCache.delete(key);
-		return records.sort(compareRecords).map(toSource);
+		return records.toSorted(compareRecords).map(toSource);
 	};
 	const read = (id: string): ContextSource => {
 		const key = sourceId(id);

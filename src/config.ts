@@ -53,7 +53,6 @@ function describeValue(value: unknown): string {
 	return String(value);
 }
 
-
 function antiSlopModeValue(
 	value: unknown,
 	fallback: AntiSlopMode,
@@ -62,7 +61,9 @@ function antiSlopModeValue(
 ): AntiSlopMode {
 	if (value === undefined) return fallback;
 	if (value === "off" || value === "advisory") return value;
-	problems.push(`${file}: antiSlop.mode must be "off" or "advisory", got ${describeValue(value)} - kept ${JSON.stringify(fallback)}`);
+	problems.push(
+		`${file}: antiSlop.mode must be "off" or "advisory", got ${describeValue(value)} - kept ${JSON.stringify(fallback)}`,
+	);
 	return fallback;
 }
 
@@ -75,7 +76,9 @@ function nonNegativeNumberValue(
 ): number {
 	if (value === undefined) return fallback;
 	if (typeof value === "number" && Number.isFinite(value) && value >= 0) return value;
-	problems.push(`${file}: ${key} must be a non-negative number, got ${describeValue(value)} - kept ${fallback}`);
+	problems.push(
+		`${file}: ${key} must be a non-negative number, got ${describeValue(value)} - kept ${fallback}`,
+	);
 	return fallback;
 }
 
@@ -95,7 +98,11 @@ function optionalNonNegativeNumberValue(
 }
 
 /** Read both configuration files and return the effective configuration with any problems found. */
-export function loadJevConfig(options: { cwd: string; home?: string; read?: ConfigReader }): JevConfig {
+export function loadJevConfig(options: {
+	cwd: string;
+	home?: string;
+	read?: ConfigReader;
+}): JevConfig {
 	const read = options.read ?? readFileOrNull;
 	let antiSlopMode = DEFAULT_CONFIG.antiSlop.mode;
 	let billingBalance = DEFAULT_CONFIG.billing.balance;
@@ -115,7 +122,9 @@ export function loadJevConfig(options: { cwd: string; home?: string; read?: Conf
 		}
 		const root = asRecord(parsed);
 		if (root === undefined) {
-			problems.push(`${path}: the top level must be a JSON object, got ${describeValue(parsed)} - no values were changed`);
+			problems.push(
+				`${path}: the top level must be a JSON object, got ${describeValue(parsed)} - no values were changed`,
+			);
 			continue;
 		}
 		const antiSlopValue = root["antiSlop"];
@@ -134,7 +143,13 @@ export function loadJevConfig(options: { cwd: string; home?: string; read?: Conf
 				`${path}: billing must be a JSON object, got ${describeValue(billingValue)} - kept billing.balance=${billingBalance === undefined ? "unset" : billingBalance}, billing.inputCostPerMillion=${inputCostPerMillion}, billing.outputCostPerMillion=${outputCostPerMillion}`,
 			);
 		} else {
-			billingBalance = optionalNonNegativeNumberValue(billing?.["balance"], billingBalance, path, "billing.balance", problems);
+			billingBalance = optionalNonNegativeNumberValue(
+				billing?.["balance"],
+				billingBalance,
+				path,
+				"billing.balance",
+				problems,
+			);
 			inputCostPerMillion = nonNegativeNumberValue(
 				billing?.["inputCostPerMillion"],
 				inputCostPerMillion,

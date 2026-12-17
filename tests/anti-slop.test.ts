@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { acceptance, actionCheck, antiSlop, courseCheck, observedOutcome, requirements, textReview, triage } from "../src/activities.js";
+import {
+	acceptance,
+	actionCheck,
+	antiSlop,
+	courseCheck,
+	observedOutcome,
+	requirements,
+	textReview,
+	triage,
+} from "../src/activities.js";
 import {
 	antiSlopStatus,
 	diagnosticKind,
@@ -61,7 +70,12 @@ const CLAIM_1 = {
 	text: "The agreement takes effect on 1 January 2027.",
 	kind: "fact" as const,
 	evidence: [
-		{ kind: "documentation", quote: "Commencement: 1 January 2027.", source: "contract", sourceClass: "official" },
+		{
+			kind: "documentation",
+			quote: "Commencement: 1 January 2027.",
+			source: "contract",
+			sourceClass: "official",
+		},
 	],
 };
 const CLAIM_2 = {
@@ -69,7 +83,12 @@ const CLAIM_2 = {
 	text: "The supplier must deliver within 30 days.",
 	kind: "fact" as const,
 	evidence: [
-		{ kind: "documentation", quote: "Delivery is due within 14 days.", source: "contract", sourceClass: "official" },
+		{
+			kind: "documentation",
+			quote: "Delivery is due within 14 days.",
+			source: "contract",
+			sourceClass: "official",
+		},
 	],
 };
 const INFERENCE = {
@@ -120,7 +139,9 @@ function selectedProtocol(outcome: ToolOutcome): SelectedProtocol {
 function expectProtocolInText(outcome: ToolOutcome, protocol: SelectedProtocol): void {
 	expect(protocol.steps.length).toBeGreaterThan(0);
 	expect(
-		protocol.steps.some(step => /(preserv|meaning|fact|negation|сохран|смысл|факт|отриц)/iu.test(step)),
+		protocol.steps.some(step =>
+			/(preserv|meaning|fact|negation|сохран|смысл|факт|отриц)/iu.test(step),
+		),
 	).toBe(true);
 	let lastIndex = -1;
 	for (const step of protocol.steps) {
@@ -204,8 +225,14 @@ describe("FR-51 - the built-in style protocol", () => {
 				deps,
 				state,
 				params({
-					artifact: expected === "ru" ? "Выберите файл, затем нажмите кнопку \"Проверить\"." : "Select the file, then press the \"Verify\" button.",
-					language, rules: [], claims: [], inferences: [],
+					artifact:
+						expected === "ru"
+							? 'Выберите файл, затем нажмите кнопку "Проверить".'
+							: 'Select the file, then press the "Verify" button.',
+					language,
+					rules: [],
+					claims: [],
+					inferences: [],
 				}),
 			);
 			if (!outcome.ok) throw new Error(outcome.text);
@@ -296,11 +323,7 @@ describe("FR-51 - the built-in style protocol", () => {
 			protocol_1_3: { probability: 0.5 },
 		});
 
-		const outcome = await antiSlop(
-			deps,
-			state,
-			params({ rules: [], claims: [], inferences: [] }),
-		);
+		const outcome = await antiSlop(deps, state, params({ rules: [], claims: [], inferences: [] }));
 
 		expect(outcome.ok).toBe(false);
 		expect(asRecord(outcome.details)?.["kind"]).toBe("unclear");
@@ -318,11 +341,7 @@ describe("FR-51 - the built-in style protocol", () => {
 		delete table["protocol_1_4"];
 		const { deps } = depsFor(table);
 
-		const outcome = await antiSlop(
-			deps,
-			state,
-			params({ rules: [], claims: [], inferences: [] }),
-		);
+		const outcome = await antiSlop(deps, state, params({ rules: [], claims: [], inferences: [] }));
 
 		expect(outcome.ok).toBe(false);
 		expect(state.antiSlopReviews).toHaveLength(0);
@@ -333,11 +352,7 @@ describe("FR-51 - the built-in style protocol", () => {
 		const state = externalState();
 		const deps = { judge: failingJudge("offline"), config: config("advisory") };
 
-		const outcome = await antiSlop(
-			deps,
-			state,
-			params({ rules: [], claims: [], inferences: [] }),
-		);
+		const outcome = await antiSlop(deps, state, params({ rules: [], claims: [], inferences: [] }));
 
 		expect(outcome.ok).toBe(false);
 		expect(state.antiSlopReviews).toHaveLength(0);
@@ -453,9 +468,13 @@ describe("FR-51, FR-52 - language, register, meta-text and relevance findings", 
 		expect(kinds).toContain("meta_text");
 		expect(kinds).toContain("redundant_material");
 		expect(kinds).toContain("register_violation");
-		expect(findings.find(finding => finding["kind"] === "language_mismatch")?.["severity"]).toBe("blocker");
+		expect(findings.find(finding => finding["kind"] === "language_mismatch")?.["severity"]).toBe(
+			"blocker",
+		);
 		expect(findings.find(finding => finding["kind"] === "meta_text")?.["severity"]).toBe("blocker");
-		expect(findings.find(finding => finding["kind"] === "redundant_material")?.["severity"]).toBe("warning");
+		expect(findings.find(finding => finding["kind"] === "redundant_material")?.["severity"]).toBe(
+			"warning",
+		);
 		expect(findings.find(finding => finding["kind"] === "register_violation")?.["rule"]).toBe(
 			"Use formal legal English.",
 		);
@@ -468,18 +487,31 @@ describe("FR-51, FR-52 - language, register, meta-text and relevance findings", 
 		{ confidence: 0.55, quote: "The application stops on startup. We kinda need this fixed." },
 	])("quotes only the reliably localized sentence ($confidence)", async ({ confidence, quote }) => {
 		const { deps } = depsFor({
-			...CLEAN_FRAGMENT, rule_1_1: { probability: 0.95 }, rule_1_2: { probability: 0.05 },
+			...CLEAN_FRAGMENT,
+			rule_1_1: { probability: 0.95 },
+			rule_1_2: { probability: 0.05 },
 			locator_1: { label: "sentence_2", confidence },
 		});
-		const result = await antiSlop(deps, externalState(), params({
-			artifact: "The application stops on startup. We kinda need this fixed.",
-			claims: [], inferences: [],
-			rules: [
-				{ class: "register", rule: 'Never use informal contractions such as "kinda".', severity: "blocker" },
-				{ class: "concision", rule: "Prefer shorter phrasing when it improves clarity." },
-			],
-		}));
-		expect(result.details?.["findings"]).toMatchObject([{ kind: "register_violation", severity: "blocker", quote }]);
+		const result = await antiSlop(
+			deps,
+			externalState(),
+			params({
+				artifact: "The application stops on startup. We kinda need this fixed.",
+				claims: [],
+				inferences: [],
+				rules: [
+					{
+						class: "register",
+						rule: 'Never use informal contractions such as "kinda".',
+						severity: "blocker",
+					},
+					{ class: "concision", rule: "Prefer shorter phrasing when it improves clarity." },
+				],
+			}),
+		);
+		expect(result.details?.["findings"]).toMatchObject([
+			{ kind: "register_violation", severity: "blocker", quote },
+		]);
 		expect(result.text).toContain(`Quote: ${JSON.stringify(quote)}`);
 	});
 });
@@ -497,7 +529,11 @@ describe("FR-48 - weak sources and inconclusive judgments are marked, not truste
 			evidence: [{ ...CLAIM_1.evidence[0], sourceClass: "anonymous" as const }],
 		};
 
-		const outcome = await antiSlop(deps, state, params({ claims: [weak, CLAIM_2], inferences: [] }));
+		const outcome = await antiSlop(
+			deps,
+			state,
+			params({ claims: [weak, CLAIM_2], inferences: [] }),
+		);
 		if (!outcome.ok) throw new Error(outcome.text);
 		const claims = outcome.details["claims"] as Array<Record<string, unknown>>;
 		const findings = outcome.details["findings"] as Array<Record<string, unknown>>;
@@ -581,7 +617,9 @@ describe("FR-47, FR-50 - missing evidence and missing falsifier need no claim qu
 });
 
 test.each([
-	"Create a GitHub issue", "File a GitHub issue", "Create a GitLab issue for the parser",
+	"Create a GitHub issue",
+	"File a GitHub issue",
+	"Create a GitLab issue for the parser",
 	"Создай ишью",
 ])("explicit issue publication can be reviewed without triage: %s", async request => {
 	const state = freshState();
@@ -620,8 +658,15 @@ describe("FR-56 - fail-closed and part coverage", () => {
 		expect(refused.text).toContain("not checked");
 		expect(off.calls).toHaveLength(0);
 
-		const advisory = depsFor({ claim_1: { label: "supported", confidence: 0.95 }, ...CLEAN_FRAGMENT });
-		const reviewed = await antiSlop(advisory.deps, quiet, params({ claims: [CLAIM_1], inferences: [] }));
+		const advisory = depsFor({
+			claim_1: { label: "supported", confidence: 0.95 },
+			...CLEAN_FRAGMENT,
+		});
+		const reviewed = await antiSlop(
+			advisory.deps,
+			quiet,
+			params({ claims: [CLAIM_1], inferences: [] }),
+		);
 		expect(reviewed.ok).toBe(true);
 		expect(quiet.antiSlopReviews[0]?.taskFingerprint).toBeUndefined();
 	});
@@ -695,7 +740,9 @@ describe("FR-20, FR-21, FR-46, FR-53 - judgment recovery and review freshness", 
 		let attempts = 0;
 		const judge: Judge = async (material, questions) => {
 			attempts += 1;
-			return offline ? { ok: false, kind: "unavailable", problem: "offline" } : fake.judge(material, questions);
+			return offline
+				? { ok: false, kind: "unavailable", problem: "offline" }
+				: fake.judge(material, questions);
 		};
 		const deps = { judge, config: config("advisory") };
 		const input = params();
@@ -703,7 +750,9 @@ describe("FR-20, FR-21, FR-46, FR-53 - judgment recovery and review freshness", 
 		const first = await antiSlop(deps, state, input);
 		expect(first.ok).toBe(false);
 		expect(state.antiSlopReviews).toHaveLength(0);
-		expect(state.submissions.filter(entry => entry.boundary.startsWith("anti-slop"))).toHaveLength(0);
+		expect(state.submissions.filter(entry => entry.boundary.startsWith("anti-slop"))).toHaveLength(
+			0,
+		);
 
 		offline = false;
 		const second = await antiSlop(deps, state, input);
@@ -723,8 +772,12 @@ describe("FR-20, FR-21, FR-46, FR-53 - judgment recovery and review freshness", 
 			},
 			"advisory",
 		);
-		expect((await antiSlop(clean.deps, state, params({ part: { index: 1, total: 2 } }))).ok).toBe(true);
-		expect((await antiSlop(clean.deps, state, params({ part: { index: 2, total: 2 } }))).ok).toBe(true);
+		expect((await antiSlop(clean.deps, state, params({ part: { index: 1, total: 2 } }))).ok).toBe(
+			true,
+		);
+		expect((await antiSlop(clean.deps, state, params({ part: { index: 2, total: 2 } }))).ok).toBe(
+			true,
+		);
 		recordAntiSlopReview(state, {
 			taskFingerprint: "other-task",
 			request: "Another owner request",
@@ -746,13 +799,19 @@ describe("FR-20, FR-21, FR-46, FR-53 - judgment recovery and review freshness", 
 
 		const changed = `${ARTIFACT} The supplier also insures the shipment.`;
 		const failing = { judge: failingJudge("offline"), config: config("advisory") };
-		const failed = await antiSlop(failing, state, params({ artifact: changed, part: { index: 1, total: 2 } }));
+		const failed = await antiSlop(
+			failing,
+			state,
+			params({ artifact: changed, part: { index: 1, total: 2 } }),
+		);
 		expect(failed.ok).toBe(false);
 
 		const status = antiSlopStatus(state, scope);
 		expect(status.complete).toBe(false);
 		expect(status.missing).toEqual([1]);
-		expect(state.antiSlopReviews.some(review => review.taskFingerprint === "other-task")).toBe(true);
+		expect(state.antiSlopReviews.some(review => review.taskFingerprint === "other-task")).toBe(
+			true,
+		);
 		expect(
 			state.antiSlopReviews.filter(
 				review => review.taskFingerprint === state.task?.fingerprint && review.part.index === 2,
@@ -770,7 +829,11 @@ describe("FR-20, FR-21, FR-46, FR-53 - judgment recovery and review freshness", 
 			},
 			"advisory",
 		);
-		const first = await antiSlop(deps, state, params({ claims: [CLAIM_1, CLAIM_2], inferences: [] }));
+		const first = await antiSlop(
+			deps,
+			state,
+			params({ claims: [CLAIM_1, CLAIM_2], inferences: [] }),
+		);
 		if (!first.ok) throw new Error(first.text);
 		const firstFindings = first.details["findings"] as Array<Record<string, unknown>>;
 		const firstClaim1 = firstFindings.find(
@@ -784,7 +847,11 @@ describe("FR-20, FR-21, FR-46, FR-53 - judgment recovery and review freshness", 
 			...CLAIM_1,
 			evidence: [{ ...CLAIM_1.evidence[0], quote: "Commencement is 1 January 2027." }],
 		};
-		const second = await antiSlop(deps, state, params({ claims: [changedClaim, CLAIM_2], inferences: [] }));
+		const second = await antiSlop(
+			deps,
+			state,
+			params({ claims: [changedClaim, CLAIM_2], inferences: [] }),
+		);
 		if (!second.ok) throw new Error(second.text);
 		const secondFindings = second.details["findings"] as Array<Record<string, unknown>>;
 		const secondClaim1 = secondFindings.find(
@@ -827,43 +894,47 @@ describe("FR-20, FR-21, FR-46, FR-53 - judgment recovery and review freshness", 
 		const judgedEvidence = (judgedClaims[0]?.["evidence"] ?? []) as Array<Record<string, unknown>>;
 
 		expect(claims[0]?.["trust"]).toBe("low_trust");
-		expect((claims[0]?.["evidence"] as Array<Record<string, unknown>>).map(item => item["quote"])).toEqual([
+		expect(
+			(claims[0]?.["evidence"] as Array<Record<string, unknown>> | undefined)?.map(
+				item => item["quote"],
+			),
+		).toEqual(["Anonymous survey reports 72% agreement."]);
+		expect(judgedEvidence.map(item => item["quote"])).toEqual([
 			"Anonymous survey reports 72% agreement.",
 		]);
-		expect(judgedEvidence.map(item => item["quote"])).toEqual(["Anonymous survey reports 72% agreement."]);
 		expect(findings.some(finding => finding["kind"] === "low_trust_source")).toBe(true);
 	});
 });
 
-describe("FR-55 - review status and advisory default", () => {
-	function scopeOf(state: JevState) {
-		return {
-			taskFingerprint: state.task?.fingerprint ?? state.simple?.fingerprint,
-			request: REQUEST,
-			revision: state.revision,
-			quiet: false,
-		};
-	}
-	function acceptedState(): JevState {
-		const state = externalState();
-		recordAction(state, { tool: "write", target: "memo.md", excerpt: "memo" });
-		recordAcceptance(state, {
-			aspect: "business",
-			revision: state.revision,
-			label: "serves_business_need",
-			approved: true,
-			confidence: 0.9,
-		});
-		recordAcceptance(state, {
-			aspect: "architecture",
-			revision: state.revision,
-			label: "sound_for_next_change",
-			approved: true,
-			confidence: 0.9,
-		});
-		return state;
-	}
+function scopeOf(state: JevState) {
+	return {
+		taskFingerprint: state.task?.fingerprint ?? state.simple?.fingerprint,
+		request: REQUEST,
+		revision: state.revision,
+		quiet: false,
+	};
+}
+function fullyAcceptedState(): JevState {
+	const state = externalState();
+	recordAction(state, { tool: "write", target: "memo.md", excerpt: "memo" });
+	recordAcceptance(state, {
+		aspect: "business",
+		revision: state.revision,
+		label: "serves_business_need",
+		approved: true,
+		confidence: 0.9,
+	});
+	recordAcceptance(state, {
+		aspect: "architecture",
+		revision: state.revision,
+		label: "sound_for_next_change",
+		approved: true,
+		confidence: 0.9,
+	});
+	return state;
+}
 
+describe("FR-55 - review status and advisory default", () => {
 	test("multipart review requires matching document bytes, scope, and part order", async () => {
 		const state = externalState();
 		const { deps } = depsFor(CLEAN_FRAGMENT);
@@ -871,8 +942,23 @@ describe("FR-55 - review status and advisory default", () => {
 		const first = "Use a test workspace.";
 		const second = "Then check the saved record.";
 		const document = [first, second];
-		const review = (artifact: string, index: number, parts: readonly string[], audience = "external") =>
-			antiSlop(observed, state, params({ artifact, claims: [], inferences: [], audience, part: { index, total: 2, document: parts } }));
+		const review = (
+			artifact: string,
+			index: number,
+			parts: readonly string[],
+			audience = "external",
+		) =>
+			antiSlop(
+				observed,
+				state,
+				params({
+					artifact,
+					claims: [],
+					inferences: [],
+					audience,
+					part: { index, total: 2, document: parts },
+				}),
+			);
 		expect((await review(first, 1, document)).ok).toBe(true);
 		expect((await review(second, 2, ["Another document.", second])).ok).toBe(true);
 		expect(antiSlopStatus(state, scopeOf(state))).toMatchObject({ complete: false, missing: [1] });
@@ -895,24 +981,48 @@ describe("FR-55 - review status and advisory default", () => {
 		const second = "Then check the saved record.";
 		const document = [first, second];
 		const submit = (part: Record<string, unknown>) =>
-			antiSlop(observed, state, params({ artifact: first, claims: [], inferences: [], audience: "external", part }));
+			antiSlop(
+				observed,
+				state,
+				params({ artifact: first, claims: [], inferences: [], audience: "external", part }),
+			);
 		const withoutDocument = await submit({ index: 1, total: 2 });
 		expect(withoutDocument.ok).toBe(false);
 		expect(withoutDocument.text).toContain("part.document");
-		const wrongPart = await antiSlop(observed, state, params({ artifact: second, claims: [], inferences: [], audience: "external", part: { index: 1, total: 2, document } }));
+		const wrongPart = await antiSlop(
+			observed,
+			state,
+			params({
+				artifact: second,
+				claims: [],
+				inferences: [],
+				audience: "external",
+				part: { index: 1, total: 2, document },
+			}),
+		);
 		expect(wrongPart.ok).toBe(false);
 		expect(wrongPart.text).toContain("part.document[0]");
 		const shortDocument = await submit({ index: 1, total: 2, document: [first] });
 		expect(shortDocument.ok).toBe(false);
-		const disagreeingDigest = await submit({ index: 1, total: 2, document, documentDigest: sha256("Another document.") });
+		const disagreeingDigest = await submit({
+			index: 1,
+			total: 2,
+			document,
+			documentDigest: sha256("Another document."),
+		});
 		expect(disagreeingDigest.ok).toBe(false);
 		expect(disagreeingDigest.text).toContain("part.documentDigest does not match part.document");
-		const agreeingDigest = await submit({ index: 1, total: 2, document, documentDigest: sha256(first + second) });
+		const agreeingDigest = await submit({
+			index: 1,
+			total: 2,
+			document,
+			documentDigest: sha256(first + second),
+		});
 		expect(agreeingDigest.ok).toBe(true);
 	});
 
 	test("advisory records an incomplete review and keeps a blocker recorded as a diagnostic", async () => {
-		const state = acceptedState();
+		const state = fullyAcceptedState();
 		const missing = antiSlopStatus(state, scopeOf(state));
 		expect(missing.complete).toBe(false);
 
@@ -967,7 +1077,7 @@ describe("FR-55 - review status and advisory default", () => {
 	});
 
 	test("advisory reports the finding without touching completion", async () => {
-		const state = acceptedState();
+		const state = fullyAcceptedState();
 		const { deps } = depsFor({
 			claim_1: { label: "refuted", confidence: 0.95 },
 			...CLEAN_FRAGMENT,
@@ -1041,18 +1151,28 @@ describe("FR-55 - ordinary delivery diagnostics use the exact review", () => {
 			rulesDigest: "r",
 			findings: [],
 		});
-		const withReview = await actionCheck(deps, state, {
-			tool: "send_email",
-			target: "recipient",
-			change: '{"body":"memo"}',
-		}, { body: "memo" });
+		const withReview = await actionCheck(
+			deps,
+			state,
+			{
+				tool: "send_email",
+				target: "recipient",
+				change: '{"body":"memo"}',
+			},
+			{ body: "memo" },
+		);
 		expect(toolDetails(withReview)["approved"]).toBe(true);
 		expect(toolDetails(withReview)["antiSlopDelivery"]).toBe(true);
-		const wrong = await actionCheck(deps, state, {
-			tool: "send_email",
-			target: "recipient",
-			change: '{"body":"unreviewed"}',
-		}, { body: "unreviewed" });
+		const wrong = await actionCheck(
+			deps,
+			state,
+			{
+				tool: "send_email",
+				target: "recipient",
+				change: '{"body":"unreviewed"}',
+			},
+			{ body: "unreviewed" },
+		);
 		expect(toolDetails(wrong)).toMatchObject({ approved: false, kind: "unclear" });
 		expect(toolDetails(wrong)["antiSlopDelivery"]).not.toBe(true);
 	});
@@ -1064,18 +1184,20 @@ describe("FR-45 - triage records the external deliverable", () => {
 			needs_development: { probability: 0.95 },
 			external_deliverable: { probability: 0.95 },
 		});
-		const externalState = freshState();
-		const externalOutcome = await triage(external.deps, externalState, { request: REQUEST });
+		const externalTaskState = freshState();
+		const externalOutcome = await triage(external.deps, externalTaskState, { request: REQUEST });
 		if (!externalOutcome.ok) throw new Error(externalOutcome.text);
 		expect(externalOutcome.details["externalDeliverable"]).toBe(true);
-		expect(externalState.task?.external).toBe(true);
+		expect(externalTaskState.task?.external).toBe(true);
 
 		const internal = depsFor({
 			needs_development: { probability: 0.95 },
 			external_deliverable: { probability: 0.05 },
 		});
 		const internalState = freshState();
-		const internalOutcome = await triage(internal.deps, internalState, { request: "Change the parser" });
+		const internalOutcome = await triage(internal.deps, internalState, {
+			request: "Change the parser",
+		});
 		if (!internalOutcome.ok) throw new Error(internalOutcome.text);
 		expect(internalOutcome.details["externalDeliverable"]).toBe(false);
 		expect(internalState.task?.external).toBe(false);
@@ -1084,39 +1206,94 @@ describe("FR-45 - triage records the external deliverable", () => {
 
 describe("FR-63 - strict delivery preserves the reviewed content", () => {
 	for (const scenario of [
-		{ name: "changed inline content", tool: "send_email", change: JSON.stringify({ body: `${ARTIFACT}\nAn unreviewed addition.` }), matches: 0.01, approved: false },
-		{ name: "regeneration before publication", tool: "bash", change: JSON.stringify({ command: "bun generate-memo.ts && send-memo memo.md" }), matches: 0.01, approved: false },
-		{ name: "unchanged reviewed content", tool: "send_email", change: JSON.stringify({ body: ARTIFACT }), matches: 0.99, approved: true },
-		{ name: "review replaced during judgment", tool: "send_email", change: JSON.stringify({ body: ARTIFACT }), matches: 0.99, approved: false, replaceReview: true },
+		{
+			name: "changed inline content",
+			tool: "send_email",
+			change: JSON.stringify({ body: `${ARTIFACT}\nAn unreviewed addition.` }),
+			matches: 0.01,
+			approved: false,
+		},
+		{
+			name: "regeneration before publication",
+			tool: "bash",
+			change: JSON.stringify({ command: "bun generate-memo.ts && send-memo memo.md" }),
+			matches: 0.01,
+			approved: false,
+		},
+		{
+			name: "unchanged reviewed content",
+			tool: "send_email",
+			change: JSON.stringify({ body: ARTIFACT }),
+			matches: 0.99,
+			approved: true,
+		},
+		{
+			name: "review replaced during judgment",
+			tool: "send_email",
+			change: JSON.stringify({ body: ARTIFACT }),
+			matches: 0.99,
+			approved: false,
+			replaceReview: true,
+		},
 	]) {
 		test(`${scenario.name} cannot borrow an unrelated review at the same revision`, async () => {
 			const state = externalState();
 			state.autonomous = true;
-			state.plan = { taskFingerprint: state.task?.fingerprint ?? "", planUrl: "local://plan.md", planDigest: "bound" };
-			state.planTopics = [{ id: "deliver", section: "# Deliver the reviewed memo", paths: ["memo.md"], requirement: REQUEST }];
-			const review = depsFor({ ...CLEAN_FRAGMENT, claim_1: { label: "supported", confidence: 0.99 } }, "advisory");
-			const reviewed = await antiSlop(review.deps, state, params({ claims: [CLAIM_1], inferences: [] }));
+			state.plan = {
+				taskFingerprint: state.task?.fingerprint ?? "",
+				planUrl: "local://plan.md",
+				planDigest: "bound",
+			};
+			state.planTopics = [
+				{
+					id: "deliver",
+					section: "# Deliver the reviewed memo",
+					paths: ["memo.md"],
+					requirement: REQUEST,
+				},
+			];
+			const review = depsFor(
+				{ ...CLEAN_FRAGMENT, claim_1: { label: "supported", confidence: 0.99 } },
+				"advisory",
+			);
+			const reviewed = await antiSlop(
+				review.deps,
+				state,
+				params({ claims: [CLAIM_1], inferences: [] }),
+			);
 			if (!reviewed.ok) throw new Error(reviewed.text);
-			const action = depsFor({
-				action: { label: "on_course", confidence: 0.99 },
-				within_authority: { probability: 0.99 },
-				external_delivery: { label: "delivers", confidence: 0.99 },
-				reviewed_delivery: { probability: scenario.matches },
-			}, "advisory");
+			const action = depsFor(
+				{
+					action: { label: "on_course", confidence: 0.99 },
+					within_authority: { probability: 0.99 },
+					external_delivery: { label: "delivers", confidence: 0.99 },
+					reviewed_delivery: { probability: scenario.matches },
+				},
+				"advisory",
+			);
 			const deps = {
 				...action.deps,
 				judge: async (material: unknown, questions: Parameters<Judge>[1]) => {
 					if ("replaceReview" in scenario) {
-						const replacement = await antiSlop(review.deps, state, params({
-							artifact: `${ARTIFACT}\nThe recipient requires another version.`, claims: [CLAIM_1], inferences: [],
-						}));
+						const replacement = await antiSlop(
+							review.deps,
+							state,
+							params({
+								artifact: `${ARTIFACT}\nThe recipient requires another version.`,
+								claims: [CLAIM_1],
+								inferences: [],
+							}),
+						);
 						if (!replacement.ok) throw new Error(replacement.text);
 					}
 					return action.deps.judge(material, questions);
 				},
 			};
 			const result = await actionCheck(deps, state, {
-				tool: scenario.tool, target: "external memo", change: scenario.change, callId: `deliver-${scenario.name}`,
+				tool: scenario.tool,
+				target: "external memo",
+				change: scenario.change,
+				callId: `deliver-${scenario.name}`,
 			});
 			expect(result.ok && toolDetails(result)["approved"] === true).toBe(scenario.approved);
 		});
@@ -1132,11 +1309,19 @@ describe("diagnostic false-clean and accounting regressions", () => {
 			claim_1: { label: "supported", confidence: 0.95 },
 			inference_1: { label: "follows", confidence: 0.95 },
 		});
-		const outcome = await antiSlop(deps, state, params({ rules: [], claims: [CLAIM_1], inferences: [INFERENCE] }));
+		const outcome = await antiSlop(
+			deps,
+			state,
+			params({ rules: [], claims: [CLAIM_1], inferences: [INFERENCE] }),
+		);
 		expect(outcome.ok).toBe(false);
 		expect(outcome.details?.["kind"]).toBe("unclear");
 		expect(String(outcome.details?.["uncertain"])).toContain("relevance");
-		const relevance = asRecord(outcome.details?.["relevance"] instanceof Array ? (outcome.details?.["relevance"] as unknown[])[0] : undefined);
+		const relevance = asRecord(
+			Array.isArray(outcome.details?.["relevance"])
+				? (outcome.details?.["relevance"] as unknown[] | undefined)?.[0]
+				: undefined,
+		);
 		expect(relevance?.["status"]).toBe("unresolved");
 		expect(state.antiSlopReviews).toHaveLength(0);
 	});
@@ -1148,7 +1333,11 @@ describe("diagnostic false-clean and accounting regressions", () => {
 			relevance_1: { label: "repeats", confidence: 0.5 },
 			claim_1: { label: "supported", confidence: 0.95 },
 		});
-		const outcome = await antiSlop(deps, state, params({ rules: [], claims: [CLAIM_1], inferences: [] }));
+		const outcome = await antiSlop(
+			deps,
+			state,
+			params({ rules: [], claims: [CLAIM_1], inferences: [] }),
+		);
 		expect(outcome.ok).toBe(false);
 		expect(String(outcome.details?.["uncertain"])).toContain("relevance");
 		expect(state.antiSlopReviews).toHaveLength(0);
@@ -1161,7 +1350,11 @@ describe("diagnostic false-clean and accounting regressions", () => {
 			claim_1: { label: "supported", confidence: 0.95 },
 			inference_1: { label: "unclear", confidence: 0.95 },
 		});
-		const outcome = await antiSlop(deps, state, params({ rules: [], claims: [CLAIM_1], inferences: [INFERENCE] }));
+		const outcome = await antiSlop(
+			deps,
+			state,
+			params({ rules: [], claims: [CLAIM_1], inferences: [INFERENCE] }),
+		);
 		expect(outcome.ok).toBe(false);
 		expect(outcome.details?.["kind"]).toBe("unclear");
 		expect(String(outcome.details?.["uncertain"])).toContain("inference inf-1");
@@ -1173,7 +1366,10 @@ describe("diagnostic false-clean and accounting regressions", () => {
 	});
 
 	test("a text review over the 200-question batch limit is refused locally without a judge call", async () => {
-		const fragments = Array.from({ length: 12 }, (_, index) => `Paragraph number ${index + 1}.`).join("\n\n");
+		const fragments = Array.from(
+			{ length: 12 },
+			(_, index) => `Paragraph number ${index + 1}.`,
+		).join("\n\n");
 		const rules = Array.from({ length: 17 }, (_, index) => ({
 			class: "style",
 			rule: `Rule number ${index + 1}.`,
@@ -1190,11 +1386,14 @@ describe("diagnostic false-clean and accounting regressions", () => {
 
 	test("an unchanged repeated text review is counted as not checked, not another failure", async () => {
 		const { deps, calls } = depsFor({ text_rule_1: { probability: 0.95 } });
-		const params = { text: "The report is ready.", rules: [{ class: "accuracy", rule: "Claims must follow the evidence." }] };
-		const first = await textReview(deps, freshState(), params);
+		const reviewParams = {
+			text: "The report is ready.",
+			rules: [{ class: "accuracy", rule: "Claims must follow the evidence." }],
+		};
+		const first = await textReview(deps, freshState(), reviewParams);
 		const state = freshState();
-		await textReview(deps, state, params);
-		const repeat = await textReview(deps, state, params);
+		await textReview(deps, state, reviewParams);
+		const repeat = await textReview(deps, state, reviewParams);
 		expect(first.ok).toBe(false);
 		expect(repeat.ok).toBe(false);
 		expect(repeat.details?.["skipped"]).toBe(true);
@@ -1205,13 +1404,19 @@ describe("diagnostic false-clean and accounting regressions", () => {
 	test("the course check reports the choice confidence floor it actually applies", async () => {
 		const state = freshState();
 		const task = registerTask(state, "Report the coverage of the last run");
-		state.plan = { taskFingerprint: task.fingerprint, planUrl: "local://plan.md", planDigest: "bound" };
-		state.planTopics = [{
-			id: "report",
-			section: "# Report\nReport the coverage of the last run.",
-			paths: ["src/report.ts"],
-			requirement: "Report the coverage of the last run",
-		}];
+		state.plan = {
+			taskFingerprint: task.fingerprint,
+			planUrl: "local://plan.md",
+			planDigest: "bound",
+		};
+		state.planTopics = [
+			{
+				id: "report",
+				section: "# Report\nReport the coverage of the last run.",
+				paths: ["src/report.ts"],
+				requirement: "Report the coverage of the last run",
+			},
+		];
 		const { deps } = depsFor({ course: { label: "on_course", confidence: 0.56 } });
 		const outcome = await courseCheck(deps, state, { claim: "render the coverage report" });
 		expect(outcome.details?.["approved"]).toBe(false);
@@ -1220,25 +1425,38 @@ describe("diagnostic false-clean and accounting regressions", () => {
 	});
 });
 
+function observedState(items: string[]): JevState {
+	const state = freshState();
+	const task = registerTask(state, "Build the coverage report");
+	state.requirementsApproval = { taskFingerprint: task.fingerprint, items };
+	return state;
+}
+
+function requirementAnswers(
+	label: string,
+	execution = "evidence_1",
+	code = "evidence_2",
+	confidence = 0.95,
+): Record<string, FakeAnswerSource> {
+	return {
+		requirement_1: { label, confidence },
+		requirement_1_execution: { label: execution, confidence },
+		requirement_1_code: { label: code, confidence },
+	};
+}
+
 describe("observedOutcome - one ordinary result check", () => {
-	const EXECUTION: Evidence = { kind: "execution", quote: "$ bun test\n3 pass, 0 fail", source: "bun test" };
-	const CODE: Evidence = { kind: "code", quote: "export function report(): string { return renderCoverage(); }", source: "src/report.ts" };
+	const EXECUTION: Evidence = {
+		kind: "execution",
+		quote: "$ bun test\n3 pass, 0 fail",
+		source: "bun test",
+	};
+	const CODE: Evidence = {
+		kind: "code",
+		quote: "export function report(): string { return renderCoverage(); }",
+		source: "src/report.ts",
+	};
 	const OBSERVATIONS: Evidence[] = [EXECUTION, CODE];
-
-	function observedState(items: string[]): JevState {
-		const state = freshState();
-		const task = registerTask(state, "Build the coverage report");
-		state.requirementsApproval = { taskFingerprint: task.fingerprint, items };
-		return state;
-	}
-
-	function requirementAnswers(label: string, execution = "evidence_1", code = "evidence_2", confidence = 0.95): Record<string, FakeAnswerSource> {
-		return {
-			requirement_1: { label, confidence },
-			requirement_1_execution: { label: execution, confidence },
-			requirement_1_code: { label: code, confidence },
-		};
-	}
 
 	test("all approved requirements are met from retained code and execution evidence without a plan or acceptance record", async () => {
 		const state = observedState(["The report renders the coverage."]);
@@ -1251,7 +1469,9 @@ describe("observedOutcome - one ordinary result check", () => {
 		expect(outcome.details?.["unresolved"]).toEqual([]);
 		expect(outcome.details?.["defects"]).toEqual([]);
 		expect(calls[0]?.questions.map(question => question.name)).toEqual([
-			"requirement_1", "requirement_1_execution", "requirement_1_code",
+			"requirement_1",
+			"requirement_1_execution",
+			"requirement_1_code",
 		]);
 		expect(state.acceptance).toEqual([]);
 		expect(state.plan).toBeUndefined();
@@ -1260,17 +1480,31 @@ describe("observedOutcome - one ordinary result check", () => {
 	test("a successful test run can establish that the tests passed without a code quote", async () => {
 		const state = observedState(["The tests run and pass."]);
 		const { deps } = depsFor(requirementAnswers("observed", "evidence_1", "not_needed"));
-		const outcome = await observedOutcome(deps, state, OBSERVATIONS.filter(item => item.kind === "execution"));
-		expect(outcome.details).toMatchObject({ approved: true, requirements: [{
-			status: "met", execution: { status: "selected", id: "evidence_1" }, code: { status: "not_needed" },
-		}] });
+		const outcome = await observedOutcome(
+			deps,
+			state,
+			OBSERVATIONS.filter(item => item.kind === "execution"),
+		);
+		expect(outcome.details).toMatchObject({
+			approved: true,
+			requirements: [
+				{
+					status: "met",
+					execution: { status: "selected", id: "evidence_1" },
+					code: { status: "not_needed" },
+				},
+			],
+		});
 	});
 
 	test("two not-needed bases cannot establish a requirement without a cited observation", async () => {
 		const state = observedState(["The tests run and pass."]);
 		const { deps } = depsFor(requirementAnswers("observed", "not_needed", "not_needed"));
 		const outcome = await observedOutcome(deps, state, OBSERVATIONS);
-		expect(outcome.details).toMatchObject({ approved: false, missing: ["The tests run and pass."] });
+		expect(outcome.details).toMatchObject({
+			approved: false,
+			missing: ["The tests run and pass."],
+		});
 	});
 
 	test("a selected none basis reports the requirement as missing with the unresolved/missing names", async () => {
@@ -1327,7 +1561,11 @@ describe("observedOutcome - one ordinary result check", () => {
 
 	test("a failed judge is unavailable and never an approval", async () => {
 		const state = observedState(["The report renders the coverage."]);
-		const outcome = await observedOutcome({ judge: failingJudge("socket reset"), config: boundaryConfig() }, state, OBSERVATIONS);
+		const outcome = await observedOutcome(
+			{ judge: failingJudge("socket reset"), config: boundaryConfig() },
+			state,
+			OBSERVATIONS,
+		);
 		expect(outcome.ok).toBe(false);
 		expect(outcome.details?.["kind"]).toBe("unavailable");
 		expect(outcome.details?.["approved"]).not.toBe(true);
@@ -1356,7 +1594,9 @@ describe("observedOutcome - one ordinary result check", () => {
 	});
 
 	test("an oversized requirement set is refused locally without a judge call", async () => {
-		const state = observedState(Array.from({ length: 67 }, (_, index) => `Requirement number ${index + 1}.`));
+		const state = observedState(
+			Array.from({ length: 67 }, (_, index) => `Requirement number ${index + 1}.`),
+		);
 		const { deps, calls } = depsFor({});
 		const outcome = await observedOutcome(deps, state, OBSERVATIONS);
 		expect(outcome.ok).toBe(false);
@@ -1370,7 +1610,10 @@ describe("direct requirements registration", () => {
 	test("a captured judged request registers the task before its requirements are judged", async () => {
 		const state = freshState();
 		state.request = { text: "Build a coverage dashboard", weight: "judged" };
-		const { deps, calls } = depsFor({ coverage: { probability: 0.95 }, item_1: { probability: 0.95 } });
+		const { deps, calls } = depsFor({
+			coverage: { probability: 0.95 },
+			item_1: { probability: 0.95 },
+		});
 		const outcome = await requirements(deps, state, {
 			request: "Build a coverage dashboard",
 			items: [{ text: "the dashboard lists coverage", source: "Build a coverage dashboard" }],

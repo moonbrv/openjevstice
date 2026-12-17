@@ -120,7 +120,9 @@ function notificationContext(w: ConfigWorld): unknown {
 
 function controller(w: ConfigWorld, judge: Judge): FakePi {
 	const pi = fakePi();
-	createJevController({ judge, config: w.config ?? boundaryConfig(), zod: fakeZod() }).register(pi.api);
+	createJevController({ judge, config: w.config ?? boundaryConfig(), zod: fakeZod() }).register(
+		pi.api,
+	);
 	w.pi = pi;
 	return pi;
 }
@@ -153,7 +155,7 @@ then("anti-slop mode is advisory", value => {
 then("no mutation, completion or course-check schedule setting is active", value => {
 	const config = world(value).config;
 	expect(config).toBeDefined();
-	expect(Object.keys(config ?? {}).sort()).toEqual(["antiSlop", "billing", "problems"]);
+	expect(Object.keys(config ?? {}).toSorted()).toEqual(["antiSlop", "billing", "problems"]);
 	expect(config).toEqual(DEFAULT_CONFIG);
 });
 
@@ -203,7 +205,7 @@ function legacyFile(key: string): string {
 	}
 }
 
-given('the configuration file contains {string}', (value, key) => {
+given("the configuration file contains {string}", (value, key) => {
 	const w = setup(value);
 	w.files[projectPath()] = legacyFile(key);
 	w.expectedProblemToken = undefined;
@@ -252,14 +254,15 @@ given("the configuration supplies a balance and per-million token costs", value 
 	w.config = load(w);
 });
 
+const usageJudge: Judge = async () => ({
+	ok: true,
+	answers: [{ name: "consult", mode: "noul", probability: 0.9, confidence: 0.9 }],
+	usage: { inputTokens: 1_000_000, outputTokens: 2_000_000 },
+});
+
 when("/jev-status reports usage", async value => {
 	const w = world(value);
-	const judge: Judge = async () => ({
-		ok: true,
-		answers: [{ name: "consult", mode: "noul", probability: 0.9, confidence: 0.9 }],
-		usage: { inputTokens: 1_000_000, outputTokens: 2_000_000 },
-	});
-	const pi = controller(w, judge);
+	const pi = controller(w, usageJudge);
 	const ctx = fakeCtx();
 	const result = await pi.callTool("jev_consult", CONSULT_PARAMS, ctx);
 	expect(toolFailed(result)).toBe(false);
@@ -294,13 +297,16 @@ function invalidFile(content: string): { text: string; token: string } {
 		case "billing.balance with a negative number":
 			return { text: JSON.stringify({ billing: { balance: -3 } }), token: "billing.balance" };
 		case "billing.inputCostPerMillion as a string":
-			return { text: JSON.stringify({ billing: { inputCostPerMillion: "free" } }), token: "billing.inputCostPerMillion" };
+			return {
+				text: JSON.stringify({ billing: { inputCostPerMillion: "free" } }),
+				token: "billing.inputCostPerMillion",
+			};
 		default:
 			return { text: "{}", token: "" };
 	}
 }
 
-given('a configuration file contains {string}', (value, content) => {
+given("a configuration file contains {string}", (value, content) => {
 	const w = setup(value);
 	const invalid = invalidFile(content);
 	w.files[projectPath()] = invalid.text;
@@ -369,7 +375,7 @@ then("the session continues with the retained effective values", async value => 
 
 // Scenario 8 ---------------------------------------------------------------
 
-given('{string} supplies a non-empty key', (value, source) => {
+given("{string} supplies a non-empty key", (value, source) => {
 	const w = setup(value);
 	switch (source) {
 		case "the TYPESAFE_API_KEY environment value":
@@ -458,7 +464,11 @@ then("no approval, acceptance or trusted mark is recorded", value => {
 then("ordinary work and completion remain available under the host's permissions", async value => {
 	const w = world(value);
 	const pi = w.pi!;
-	const blocks = await pi.emit("tool_call", toolCallEvent("write", { path: "src/a.ts", content: "x" }), w.ctx);
+	const blocks = await pi.emit(
+		"tool_call",
+		toolCallEvent("write", { path: "src/a.ts", content: "x" }),
+		w.ctx,
+	);
 	expect(blockReason(blocks)).toBeUndefined();
 	const stop = await pi.emit("session_stop", stopEvent(), w.ctx);
 	expect(stopDecision(stop)).toBeUndefined();
@@ -501,7 +511,9 @@ then("the earlier failure did not poison the session", async value => {
 	});
 	const judge = createTypeSafeJudge({
 		resolveKey: resolve,
-		createClient: () => ({ systemOne: async () => ({ answers: { probe: { type: "noul", noul: 0.9 } } }) }),
+		createClient: () => ({
+			systemOne: async () => ({ answers: { probe: { type: "noul", noul: 0.9 } } }),
+		}),
 	});
 	const first = await judge({ material: "probe" }, [QUESTION]);
 	expect(first.ok).toBe(false);
@@ -519,7 +531,9 @@ function judgeFailureAnswers(failure: string): JudgeOutcome {
 		case "a missing required answer":
 			return normalizeAnswers([QUESTION], { answers: {} });
 		case "an answer for an unexpected question":
-			return normalizeAnswers([QUESTION], { answers: { probe: { type: "noul", noul: 0.9 }, extra: { type: "noul", noul: 0.9 } } });
+			return normalizeAnswers([QUESTION], {
+				answers: { probe: { type: "noul", noul: 0.9 }, extra: { type: "noul", noul: 0.9 } },
+			});
 		case "a probability outside zero to one":
 			return normalizeAnswers([QUESTION], { answers: { probe: { type: "noul", noul: 1.4 } } });
 		case "an unsupported answer shape":
@@ -529,7 +543,7 @@ function judgeFailureAnswers(failure: string): JudgeOutcome {
 	}
 }
 
-given('the judge returns {string}', (value, failure) => {
+given("the judge returns {string}", (value, failure) => {
 	const w = setup(value);
 	w.failure = failure;
 	w.judgeOutcome = judgeFailureAnswers(failure);

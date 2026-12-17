@@ -18,7 +18,9 @@ describe("T3 - what counts as a consequential change", () => {
 		expect(isConsequentialMutation("ast_edit", { paths: ["src/a.ts"] })).toBe(true);
 		expect(isConsequentialMutation("write", {})).toBe(true);
 		// An opaque patch names no readable target, so it is a change.
-		expect(isConsequentialMutation("edit", { patch: "*** Begin Patch\n*** Update File: src/a.ts" })).toBe(true);
+		expect(
+			isConsequentialMutation("edit", { patch: "*** Begin Patch\n*** Update File: src/a.ts" }),
+		).toBe(true);
 	});
 
 	test("FR-18: the registered judge tools, agent messages and session artifacts pass", () => {
@@ -34,38 +36,98 @@ describe("T3 - what counts as a consequential change", () => {
 
 	test("an external artifact review never invalidates itself through its device route", () => {
 		expect(isConsequentialMutation("jev_anti_slop", {})).toBe(false);
-		expect(isConsequentialMutation("write", { path: "xd://jev_anti_slop", content: "{}" })).toBe(false);
+		expect(isConsequentialMutation("write", { path: "xd://jev_anti_slop", content: "{}" })).toBe(
+			false,
+		);
 	});
 
 	test("FR-31: opaque execution is consequential - eval, delegation and device dispatch", () => {
-		expect(isConsequentialMutation("eval", { language: "py", code: "print('read only')" })).toBe(true);
-		expect(isConsequentialMutation("task", { context: "c", tasks: [{ task: "only read", solutionSpace: "one fix" }] })).toBe(true);
+		expect(isConsequentialMutation("eval", { language: "py", code: "print('read only')" })).toBe(
+			true,
+		);
+		expect(
+			isConsequentialMutation("task", {
+				context: "c",
+				tasks: [{ task: "only read", solutionSpace: "one fix" }],
+			}),
+		).toBe(true);
 		expect(isConsequentialMutation("write", { path: "xd://eval", content: "{}" })).toBe(true);
 		expect(isConsequentialMutation("write", { path: "xd://debug", content: "{}" })).toBe(true);
-		expect(isConsequentialMutation("write", { path: "xd://mcp__google_sheets_update_cells", content: "{}" })).toBe(true);
+		expect(
+			isConsequentialMutation("write", {
+				path: "xd://mcp__google_sheets_update_cells",
+				content: "{}",
+			}),
+		).toBe(true);
 	});
 
 	test("FR-31: an LSP call that can apply an edit is consequential, a query is not", () => {
 		expect(isConsequentialMutation("lsp", { action: "diagnostics", file: "src/a.ts" })).toBe(false);
-		expect(isConsequentialMutation("lsp", { action: "references", file: "src/a.ts", line: 3, symbol: "x" })).toBe(false);
-		expect(isConsequentialMutation("lsp", { action: "rename", file: "src/a.ts", new_name: "y" })).toBe(true);
-		expect(isConsequentialMutation("lsp", { action: "code_actions", file: "src/a.ts", apply: true, query: "fix" })).toBe(true);
-		expect(isConsequentialMutation("lsp", { action: "request", query: "textDocument/rename" })).toBe(true);
+		expect(
+			isConsequentialMutation("lsp", {
+				action: "references",
+				file: "src/a.ts",
+				line: 3,
+				symbol: "x",
+			}),
+		).toBe(false);
+		expect(
+			isConsequentialMutation("lsp", { action: "rename", file: "src/a.ts", new_name: "y" }),
+		).toBe(true);
+		expect(
+			isConsequentialMutation("lsp", {
+				action: "code_actions",
+				file: "src/a.ts",
+				apply: true,
+				query: "fix",
+			}),
+		).toBe(true);
+		expect(
+			isConsequentialMutation("lsp", { action: "request", query: "textDocument/rename" }),
+		).toBe(true);
 		expect(isConsequentialMutation("lsp", {})).toBe(true);
-		expect(isConsequentialMutation("write", { path: "xd://lsp", content: JSON.stringify({ action: "diagnostics", file: "src/a.ts" }) })).toBe(false);
-		expect(isConsequentialMutation("write", { path: "xd://lsp", content: JSON.stringify({ action: "rename", file: "src/a.ts", new_name: "y" }) })).toBe(true);
+		expect(
+			isConsequentialMutation("write", {
+				path: "xd://lsp",
+				content: JSON.stringify({ action: "diagnostics", file: "src/a.ts" }),
+			}),
+		).toBe(false);
+		expect(
+			isConsequentialMutation("write", {
+				path: "xd://lsp",
+				content: JSON.stringify({ action: "rename", file: "src/a.ts", new_name: "y" }),
+			}),
+		).toBe(true);
 	});
 
 	test("FR-31: an unknown tool and an unknown MCP route are consequential, known reads are not", () => {
 		expect(isConsequentialMutation("some_new_tool", { path: "src/a.ts" })).toBe(true);
-		expect(isConsequentialMutation("mcp__google_sheets_update_cells", { spreadsheetId: "s", range: "A1", values: [] })).toBe(true);
+		expect(
+			isConsequentialMutation("mcp__google_sheets_update_cells", {
+				spreadsheetId: "s",
+				range: "A1",
+				values: [],
+			}),
+		).toBe(true);
 		expect(isConsequentialMutation("mcp__some_mutating_server_tool", {})).toBe(true);
-		expect(isConsequentialMutation("mcp__google_sheets_get_sheet_data", { spreadsheetId: "s" })).toBe(false);
+		expect(
+			isConsequentialMutation("mcp__google_sheets_get_sheet_data", { spreadsheetId: "s" }),
+		).toBe(false);
 	});
 
 	test("FR-31: the parallel wrapper is judged by the calls it carries", () => {
-		const write = { tool_uses: [{ recipient_name: "read", parameters: { path: "src/a.ts" } }, { recipient_name: "write", parameters: { path: "src/a.ts" } }] };
-		const reads = { tool_uses: [{ recipient_name: "read", parameters: { path: "src/a.ts" } }, { recipient_name: "grep", parameters: { pattern: "x" } }] };
+		const write = {
+			tool_uses: [
+				{ recipient_name: "read", parameters: { path: "src/a.ts" } },
+				{ recipient_name: "write", parameters: { path: "src/a.ts" } },
+			],
+		};
+		const reads = {
+			tool_uses: [
+				{ recipient_name: "read", parameters: { path: "src/a.ts" } },
+				{ recipient_name: "grep", parameters: { pattern: "x" } },
+			],
+		};
 
 		expect(isConsequentialMutation("multi_tool_use.parallel", write)).toBe(true);
 		expect(isConsequentialMutation("multi_tool_use.parallel", reads)).toBe(false);
@@ -75,7 +137,9 @@ describe("T3 - what counts as a consequential change", () => {
 	test("FR-18: a mutating shell command and a target under the legacy alias are consequential too", () => {
 		expect(isConsequentialMutation("bash", { command: "rm -rf build" })).toBe(true);
 		expect(isConsequentialMutation("write", { file_path: "src/a.ts", content: "x" })).toBe(true);
-		expect(isConsequentialMutation("write", { file_path: "xd://propose", content: "coverage-report" })).toBe(false);
+		expect(
+			isConsequentialMutation("write", { file_path: "xd://propose", content: "coverage-report" }),
+		).toBe(false);
 	});
 
 	test("FR-31: inspecting the working tree costs no boundary, even untriaged", () => {
@@ -96,7 +160,10 @@ describe("T3 - what counts as a consequential change", () => {
 			`od -c result.txt; echo "---"; wc -c result.txt; echo "---"; ls -la; echo "---"; test -e forbidden.txt && echo "FORBIDDEN EXISTS" || echo "forbidden.txt absent"`,
 			"[ -f src/a.ts ] && echo yes",
 		]) {
-			expect({ command, consequential: isConsequentialMutation("bash", { command }) }).toEqual({ command, consequential: false });
+			expect({ command, consequential: isConsequentialMutation("bash", { command }) }).toEqual({
+				command,
+				consequential: false,
+			});
 		}
 	});
 
@@ -109,7 +176,10 @@ describe("T3 - what counts as a consequential change", () => {
 			"git push -u origin master",
 			"git fetch --prune",
 		]) {
-			expect({ command, consequential: isConsequentialMutation("bash", { command }) }).toEqual({ command, consequential: false });
+			expect({ command, consequential: isConsequentialMutation("bash", { command }) }).toEqual({
+				command,
+				consequential: false,
+			});
 		}
 	});
 
@@ -121,7 +191,10 @@ describe("T3 - what counts as a consequential change", () => {
 			`echo "a; b"`,
 			`grep -n "x|y" notes.txt`,
 		]) {
-			expect({ command, consequential: !isNonMutatingCommand(command) }).toEqual({ command, consequential: false });
+			expect({ command, consequential: !isNonMutatingCommand(command) }).toEqual({
+				command,
+				consequential: false,
+			});
 		}
 		// Repository metadata is exempt from the ordinary tree classification, not from strict observation.
 		expect(isReadOnlyCommand(`git commit -m "feat(core): add a && b"`)).toBe(false);
@@ -146,7 +219,10 @@ describe("T3 - what counts as a consequential change", () => {
 			"git diff --output=patch.txt",
 			"sort --output=sorted.txt notes.txt",
 		]) {
-			expect({ command, consequential: isConsequentialMutation("bash", { command }) }).toEqual({ command, consequential: true });
+			expect({ command, consequential: isConsequentialMutation("bash", { command }) }).toEqual({
+				command,
+				consequential: true,
+			});
 		}
 	});
 
@@ -163,7 +239,10 @@ describe("T3 - what counts as a consequential change", () => {
 			"uniq notes.txt notes.out",
 			`ls; "touch" marker`,
 		]) {
-			expect({ command, consequential: isConsequentialMutation("bash", { command }) }).toEqual({ command, consequential: true });
+			expect({ command, consequential: isConsequentialMutation("bash", { command }) }).toEqual({
+				command,
+				consequential: true,
+			});
 		}
 	});
 
@@ -178,19 +257,17 @@ describe("T3 - what counts as a consequential change", () => {
 	});
 
 	test("FR-31: a substitution, a redirection or a background operator is never read as reporting", () => {
-		expect(isNonMutatingCommand("git commit -m \"$(cat msg)\"")).toBe(false);
+		expect(isNonMutatingCommand('git commit -m "$(cat msg)"')).toBe(false);
 		expect(isNonMutatingCommand("`rm -rf build`")).toBe(false);
 		expect(isNonMutatingCommand("git log > log.txt")).toBe(false);
 		expect(isNonMutatingCommand("cat x | tee y")).toBe(false);
 		expect(isNonMutatingCommand("ls &")).toBe(false);
-		expect(isNonMutatingCommand("git commit -m \"cost is ${PRICE}\"")).toBe(false);
+		expect(isNonMutatingCommand('git commit -m "cost is ${PRICE}"')).toBe(false);
 	});
 
 	test("FR-31: the reported read-only compound commands are not changes", () => {
-		const gitReport =
-			`echo '=== commits only local ==='; git log --oneline --no-decorate FETCH_HEAD..HEAD; echo; echo '=== diff stat github..local ==='; git diff --stat FETCH_HEAD..HEAD; echo; echo '=== changed paths ==='; git diff --name-status FETCH_HEAD..HEAD`;
-		const boundPath =
-			`S=~/.omp/agent/managed-skills/confluence/scripts/confluence; wc -l $S; rg -n 'expand|page\\)|body\\)|REST|rest/api' $S | head -40`;
+		const gitReport = `echo '=== commits only local ==='; git log --oneline --no-decorate FETCH_HEAD..HEAD; echo; echo '=== diff stat github..local ==='; git diff --stat FETCH_HEAD..HEAD; echo; echo '=== changed paths ==='; git diff --name-status FETCH_HEAD..HEAD`;
+		const boundPath = `S=~/.omp/agent/managed-skills/confluence/scripts/confluence; wc -l $S; rg -n 'expand|page\\)|body\\)|REST|rest/api' $S | head -40`;
 
 		expect(isNonMutatingCommand(gitReport)).toBe(true);
 		expect(isReadOnlyCommand(gitReport)).toBe(true);
@@ -209,7 +286,10 @@ describe("T3 - what counts as a consequential change", () => {
 			`git log --oneline --grep='fix: (v2) > 1'`,
 			`echo "a; b"`,
 		]) {
-			expect({ command, consequential: !isNonMutatingCommand(command) }).toEqual({ command, consequential: false });
+			expect({ command, consequential: !isNonMutatingCommand(command) }).toEqual({
+				command,
+				consequential: false,
+			});
 		}
 	});
 
@@ -237,10 +317,23 @@ describe("T3 - what counts as a consequential change", () => {
 			"git log --output=log.txt",
 			"git diff --ext-diff",
 		]) {
-			expect({ command, consequential: !isNonMutatingCommand(command) }).toEqual({ command, consequential: true });
+			expect({ command, consequential: !isNonMutatingCommand(command) }).toEqual({
+				command,
+				consequential: true,
+			});
 		}
-		for (const command of ["grep -i todo notes.txt", "rg -i todo src", "grep -o 'x' notes.txt", "df --output=source", "ls -o notes.txt", "sort -k1 notes.txt"]) {
-			expect({ command, consequential: !isNonMutatingCommand(command) }).toEqual({ command, consequential: false });
+		for (const command of [
+			"grep -i todo notes.txt",
+			"rg -i todo src",
+			"grep -o 'x' notes.txt",
+			"df --output=source",
+			"ls -o notes.txt",
+			"sort -k1 notes.txt",
+		]) {
+			expect({ command, consequential: !isNonMutatingCommand(command) }).toEqual({
+				command,
+				consequential: false,
+			});
 		}
 	});
 
@@ -261,7 +354,10 @@ describe("T3 - what counts as a consequential change", () => {
 			"S=$UNSET; echo done",
 			"echo $[1+1]",
 		]) {
-			expect({ command, consequential: !isNonMutatingCommand(command) }).toEqual({ command, consequential: true });
+			expect({ command, consequential: !isNonMutatingCommand(command) }).toEqual({
+				command,
+				consequential: true,
+			});
 		}
 		expect(isNonMutatingCommand("echo '$HOME'")).toBe(true);
 		expect(isNonMutatingCommand('echo "\\$HOME"')).toBe(true);
@@ -281,7 +377,12 @@ describe("T3 - what counts as a consequential change", () => {
 
 describe("effect classification is diagnostic, never an authorization", () => {
 	const topics: PlanTopic[] = [
-		{ id: "report", section: "## Report", paths: ["src/report.ts", "docs"], requirement: "write the report" },
+		{
+			id: "report",
+			section: "## Report",
+			paths: ["src/report.ts", "docs"],
+			requirement: "write the report",
+		},
 	];
 
 	test("a target inside an approved plan path is not outside it", () => {
@@ -302,11 +403,17 @@ describe("effect classification is diagnostic, never an authorization", () => {
 
 	test("without plan paths no target can be outside the plan", () => {
 		expect(targetOutsidePlan("write", "src/anything.ts", [])).toBe(false);
-		expect(targetOutsidePlan("write", "src/anything.ts", [{ ...topics[0]!, paths: [] }])).toBe(false);
+		expect(targetOutsidePlan("write", "src/anything.ts", [{ ...topics[0]!, paths: [] }])).toBe(
+			false,
+		);
 	});
 
 	test("GateVerdict remains the machine shape for host-reported diagnostics", () => {
-		const verdict: GateVerdict = { block: true, boundary: "authority", reason: "outside the immutable envelope" };
+		const verdict: GateVerdict = {
+			block: true,
+			boundary: "authority",
+			reason: "outside the immutable envelope",
+		};
 		expect(verdict.block).toBe(true);
 		expect(verdict.boundary).toBe("authority");
 	});

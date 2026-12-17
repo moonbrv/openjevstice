@@ -65,7 +65,11 @@ function setup(value: unknown): ReviewWorld {
 
 async function run(w: ReviewWorld): Promise<ToolOutcome> {
 	const fake = answeringJudge(w.table);
-	w.outcome = await review({ judge: fake.judge, config: boundaryConfig() }, w.state, w.params ?? {});
+	w.outcome = await review(
+		{ judge: fake.judge, config: boundaryConfig() },
+		w.state,
+		w.params ?? {},
+	);
 	w.calls += fake.calls.length;
 	w.callStates.push(...fake.calls.map(call => call.state));
 	return w.outcome;
@@ -77,7 +81,11 @@ function validParams(kind: string, target: string): Record<string, unknown> {
 		target,
 		claim: "the report writer returns an empty report for a run with no samples",
 		evidence: [
-			{ kind: "code", quote: "diff --git a/src/report.ts b/src/report.ts\n@@\n+if (!run.samples.length) return emptyReport(run);" },
+			{
+				kind: "code",
+				quote:
+					"diff --git a/src/report.ts b/src/report.ts\n@@\n+if (!run.samples.length) return emptyReport(run);",
+			},
 			{ kind: "execution", quote: "bun test tests/report.test.ts: 12 pass / 0 fail" },
 		],
 	};
@@ -96,13 +104,16 @@ given("ordinary Jev diagnostics are enabled", value => {
 
 // Scenario 1 (outline) -------------------------------------------------------
 
-given("a current {word} target with changed-code quotes and observed verification output", (value, kind) => {
-	const w = setup(value);
-	w.kind = kind;
-	w.target = targetFor(kind);
-	w.params = validParams(kind, w.target);
-	w.table.review = { label: "sound", confidence: POLICY.minConfidenceToApprove };
-});
+given(
+	"a current {word} target with changed-code quotes and observed verification output",
+	(value, kind) => {
+		const w = setup(value);
+		w.kind = kind;
+		w.target = targetFor(kind);
+		w.params = validParams(kind, w.target);
+		w.table.review = { label: "sound", confidence: POLICY.minConfidenceToApprove };
+	},
+);
 
 when("the executor requests a review of that target with the claim and evidence", async value => {
 	await run(world(value));
@@ -199,7 +210,9 @@ when("the judge establishes a defect at the floor", async value => {
 	w.table.review = { label: "defect", confidence: POLICY.minConfidenceToApprove };
 	const fake = answeringJudge(w.table);
 	const pi = fakePi();
-	createJevController({ judge: fake.judge, config: boundaryConfig(), zod: fakeZod() }).register(pi.api);
+	createJevController({ judge: fake.judge, config: boundaryConfig(), zod: fakeZod() }).register(
+		pi.api,
+	);
 	const ctx = fakeCtx({ sessionId: "review-defect-session" });
 	w.result = await pi.callTool("jev_review", w.params, ctx);
 	w.details = toolDetails(w.result);
@@ -211,7 +224,9 @@ when("the judge establishes a defect at the floor", async value => {
 
 then("the finding is recorded with the target and class", value => {
 	const w = world(value);
-	const hold = w.details?.["hold"] as { boundary?: string; result?: Record<string, unknown> } | undefined;
+	const hold = w.details?.["hold"] as
+		| { boundary?: string; result?: Record<string, unknown> }
+		| undefined;
 	expect(hold?.boundary).toBe("jev_review");
 	expect(hold?.result?.["kind"]).toBe("defect");
 	expect(hold?.result?.["target"]).toBe(w.params?.["target"]);
@@ -226,7 +241,13 @@ then("the next tool call and session completion are not blocked", async value =>
 	const w = world(value);
 	expect(w.pi).toBeDefined();
 	expect(w.ctx).toBeDefined();
-	w.block = blockReason(await w.pi!.emit("tool_call", toolCallEvent("write", { path: "src/next.ts", content: "x" }), w.ctx));
+	w.block = blockReason(
+		await w.pi!.emit(
+			"tool_call",
+			toolCallEvent("write", { path: "src/next.ts", content: "x" }),
+			w.ctx,
+		),
+	);
 	w.stop = stopDecision(await w.pi!.emit("session_stop", stopEvent(), w.ctx));
 	expect(w.block).toBeUndefined();
 	expect(w.stop).toBeUndefined();
@@ -265,7 +286,11 @@ then("the quoted change is not called defective", value => {
 then("the executor may submit materially better changed-code evidence", async value => {
 	const w = world(value);
 	w.params = validParams("diff", "HEAD~4..HEAD~3");
-	(w.params["evidence"] as Array<{ kind: string; quote: string }>)[0] = { kind: "code", quote: "diff --git a/src/report.ts b/src/report.ts\n+const report = run.samples.length === 0 ? emptyReport(run) : build(run);" };
+	(w.params["evidence"] as Array<{ kind: string; quote: string }>)[0] = {
+		kind: "code",
+		quote:
+			"diff --git a/src/report.ts b/src/report.ts\n+const report = run.samples.length === 0 ? emptyReport(run) : build(run);",
+	};
 	w.table.review = { label: "sound", confidence: POLICY.minConfidenceToApprove };
 	const better = await run(w);
 	expect(better.ok).toBe(true);
@@ -304,7 +329,12 @@ then("business and architecture records remain missing", value => {
 
 then("the sound review does not authorize publication or completion", value => {
 	const w = world(value);
-	expect(Object.keys(w.outcome?.details ?? {}).sort()).toEqual(["confidence", "kind", "target", "verdict"]);
+	expect(Object.keys(w.outcome?.details ?? {}).toSorted()).toEqual([
+		"confidence",
+		"kind",
+		"target",
+		"verdict",
+	]);
 	expect(w.outcome?.text).not.toMatch(/authorize|publish|approved completion/i);
 	expect(w.state.completion).toBeUndefined();
 	expect(w.state.acceptance).toEqual([]);
@@ -347,8 +377,17 @@ then("a claim without those quotes is insufficient evidence", async value => {
 
 then("no judge-authored explanation is returned", value => {
 	const w = world(value);
-	expect(Object.keys(w.firstOutcome?.details ?? {}).sort()).toEqual(["confidence", "kind", "target", "verdict"]);
-	expect(w.firstOutcome?.text.endsWith("This is evidence, not approval - business and architecture acceptance decide completion.")).toBe(true);
+	expect(Object.keys(w.firstOutcome?.details ?? {}).toSorted()).toEqual([
+		"confidence",
+		"kind",
+		"target",
+		"verdict",
+	]);
+	expect(
+		w.firstOutcome?.text.endsWith(
+			"This is evidence, not approval - business and architecture acceptance decide completion.",
+		),
+	).toBe(true);
 });
 
 // Scenario 8 -----------------------------------------------------------------

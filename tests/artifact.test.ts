@@ -19,7 +19,9 @@ describe("T3 - reading a session artifact (FR-07)", () => {
 		const dir = await mkdtemp(join(tmpdir(), "jev-artifact-bom-"));
 		await mkdir(join(dir, "local"), { recursive: true });
 		await writeFile(join(dir, "local", "plan.md"), "\uFEFF# plan\n", "utf8");
-		expect(await readLocalArtifact({ getArtifactsDir: () => dir }, "plan.md")).toBe("\uFEFF# plan\n");
+		expect(await readLocalArtifact({ getArtifactsDir: () => dir }, "plan.md")).toBe(
+			"\uFEFF# plan\n",
+		);
 	});
 
 	test("invalid UTF-8 cannot be reviewed as a replacement-character plan", async () => {

@@ -7,7 +7,11 @@ import type { ResultEvent } from "../src/rpc.js";
 
 describe("verdict line", () => {
 	test("names the tool, target, verdict and result ID", () => {
-		const summary = verdictSummary(displayName("Jev plan review"), { ok: true, text: "", details: { kind: "unclear", resultId: "result-13" } }, { phase: "detail" });
+		const summary = verdictSummary(
+			displayName("Jev plan review"),
+			{ ok: true, text: "", details: { kind: "unclear", resultId: "result-13" } },
+			{ phase: "detail" },
+		);
 		expect(verdictLine(summary)).toBe("Jev · Plan review · detail · Inconclusive · result-13");
 		expect(summary.tone).toBe("warning");
 	});
@@ -27,7 +31,8 @@ describe("verdict line", () => {
 	});
 
 	test("replaces the trailer lines, so a result is about as long as before", () => {
-		const original = "requirement planning for task 57aaa2f765d6:\ncoverage: established (probability 0.63)\nRequirements approved. Next: jev_plan_review with phase outline.\nDecision: jev_requirements.\nJev result: result-4";
+		const original =
+			"requirement planning for task 57aaa2f765d6:\ncoverage: established (probability 0.63)\nRequirements approved. Next: jev_plan_review with phase outline.\nDecision: jev_requirements.\nJev result: result-4";
 		const details = { decision: "jev_requirements", resultId: "result-4", approved: true };
 		const body = withoutTrailers(original, details);
 		expect(body).not.toContain("Decision:");
@@ -40,15 +45,26 @@ describe("verdict line", () => {
 
 	test("removes a consultation's undotted Decision line and leaves other text alone", () => {
 		const text = "Answer: yes.\nDecision: Is it ready?\nNext: proceed.";
-		expect(withoutTrailers(text, { decision: "Is it ready?" })).toBe("Answer: yes.\nNext: proceed.");
-		expect(withoutTrailers("Decision: kept, because it is not a trailer", { decision: "other" })).toBe("Decision: kept, because it is not a trailer");
+		expect(withoutTrailers(text, { decision: "Is it ready?" })).toBe(
+			"Answer: yes.\nNext: proceed.",
+		);
+		expect(
+			withoutTrailers("Decision: kept, because it is not a trailer", { decision: "other" }),
+		).toBe("Decision: kept, because it is not a trailer");
 	});
 });
 
-describe("sidebar rows", () => {
-	const event = (id: number, extra: Partial<ResultEvent> = {}): ResultEvent =>
-		({ sessionID: "s", name: "Requirements", verdict: "Passed", tone: "success", automatic: false, resultId: `result-${id}`, ...extra });
+const event = (id: number, extra: Partial<ResultEvent> = {}): ResultEvent => ({
+	sessionID: "s",
+	name: "Requirements",
+	verdict: "Passed",
+	tone: "success",
+	automatic: false,
+	resultId: `result-${id}`,
+	...extra,
+});
 
+describe("sidebar rows", () => {
 	test("keeps the newest results first and at most MAX_RESULTS", () => {
 		let state = addResult(undefined, event(1));
 		for (let id = 2; id <= MAX_RESULTS + 3; id += 1) state = addResult(state, event(id));
@@ -58,10 +74,15 @@ describe("sidebar rows", () => {
 
 	test("keeps the last known counts when an automatic result carries none", () => {
 		const checks = { passed: 2, failed: 1, inconclusive: 0, unavailable: 0, not_checked: 3 };
-		const state = addResult(addResult(undefined, event(1, { checks })), event(2, { automatic: true, name: "Acceptance" }));
+		const state = addResult(
+			addResult(undefined, event(1, { checks })),
+			event(2, { automatic: true, name: "Acceptance" }),
+		);
 		expect(state.checks).toEqual(checks);
 		expect(countsRow(checks)).toBe("2 passed, 1 failed, 3 not checked");
-		expect(countsRow({ passed: 0, failed: 0, inconclusive: 0, unavailable: 0, not_checked: 0 })).toBe("no checks yet");
+		expect(
+			countsRow({ passed: 0, failed: 0, inconclusive: 0, unavailable: 0, not_checked: 0 }),
+		).toBe("no checks yet");
 	});
 
 	test("hiding keeps the results, and new results keep the hidden state", () => {
@@ -73,7 +94,17 @@ describe("sidebar rows", () => {
 	});
 
 	test("draws one line per result with a status symbol and an automatic marker", () => {
-		expect(resultRow(event(4, { target: "detail" }))).toBe("✓ Requirements · detail · Passed · result-4");
-		expect(resultRow({ sessionID: "s", name: "Acceptance", verdict: "Findings", tone: "error", automatic: true })).toBe("✗ Acceptance (auto) · Findings");
+		expect(resultRow(event(4, { target: "detail" }))).toBe(
+			"✓ Requirements · detail · Passed · result-4",
+		);
+		expect(
+			resultRow({
+				sessionID: "s",
+				name: "Acceptance",
+				verdict: "Findings",
+				tone: "error",
+				automatic: true,
+			}),
+		).toBe("✗ Acceptance (auto) · Findings");
 	});
 });

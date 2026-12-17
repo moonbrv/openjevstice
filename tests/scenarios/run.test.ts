@@ -8,7 +8,9 @@ import { resolveStep } from "./registry.js";
 // Step files are a runtime registry: each scenario file owns one module, and new files must load
 // without editing this runner. That is why the import is dynamic and directory-driven.
 const STEPS_DIR = join(import.meta.dir, "steps");
-for (const name of readdirSync(STEPS_DIR).filter(entry => entry.endsWith(".ts")).sort()) {
+for (const name of readdirSync(STEPS_DIR)
+	.filter(entry => entry.endsWith(".ts"))
+	.toSorted()) {
 	await import(pathToFileURL(join(STEPS_DIR, name)).href);
 }
 
@@ -23,7 +25,7 @@ const SCENARIO_DIR = join(import.meta.dir, "..", "..", "scenarios");
 
 const features = readdirSync(SCENARIO_DIR)
 	.filter(name => name.endsWith(".feature"))
-	.sort()
+	.toSorted()
 	.map(name => parseFeature(readFileSync(join(SCENARIO_DIR, name), "utf8"), name));
 
 /**
@@ -34,11 +36,13 @@ const features = readdirSync(SCENARIO_DIR)
 const KNOWN_UNSUPPORTED: Record<string, { file: string; reason: string }> = {
 	jev_plan_review_13: {
 		file: "jev_plan_review.feature",
-		reason: "no native host plan-mode boundary hook is registered; plan review reads a local:// artifact",
+		reason:
+			"no native host plan-mode boundary hook is registered; plan review reads a local:// artifact",
 	},
 	jev_owner_followup_12: {
 		file: "jev_owner_followup.feature",
-		reason: "ordinary session state is session-local; no native session-journal restore is implemented",
+		reason:
+			"ordinary session state is session-local; no native session-journal restore is implemented",
 	},
 };
 
@@ -110,7 +114,12 @@ function missingSteps(steps: ParsedStep[], file: string): string[] {
 		.map((step, index) => `${keywords[index] ?? "Given"} ${step.text}`);
 }
 
-function runStep(world: object, step: ParsedStep, keyword: Keyword, file: string): Promise<void> | void {
+function runStep(
+	world: object,
+	step: ParsedStep,
+	keyword: Keyword,
+	file: string,
+): Promise<void> | void {
 	const resolved = resolveStep(keyword, step.text, file);
 	if (resolved === undefined) throw new Error(`no step definition for: ${keyword} ${step.text}`);
 	return resolved.body(world as never, ...resolved.args);
@@ -148,7 +157,7 @@ for (const feature of features) {
 					test(title, () => {
 						throw new Error(
 							`Unimplemented scenario steps in ${feature.file}:\n${missing.map(step => `  - ${step}`).join("\n")}\n` +
-							`Define the step(s), or add ${scenario.id} to KNOWN_UNSUPPORTED only when the host boundary truly does not exist.`,
+								`Define the step(s), or add ${scenario.id} to KNOWN_UNSUPPORTED only when the host boundary truly does not exist.`,
 						);
 					});
 					continue;
@@ -158,7 +167,8 @@ for (const feature of features) {
 				test(title, async () => {
 					const world: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
 					const keywords = keywordOf(steps);
-					for (const [index, step] of steps.entries()) await runStep(world, step, keywords[index] ?? "Given", feature.file);
+					for (const [index, step] of steps.entries())
+						await runStep(world, step, keywords[index] ?? "Given", feature.file);
 				});
 			}
 		}
@@ -172,7 +182,9 @@ describe("scenario contract", () => {
 	});
 
 	test("every feature keeps at least one executable scenario", () => {
-		const lost = features.filter(feature => (executableByFeature.get(feature.file) ?? 0) === 0).map(feature => feature.file);
+		const lost = features
+			.filter(feature => (executableByFeature.get(feature.file) ?? 0) === 0)
+			.map(feature => feature.file);
 		expect(lost).toEqual([]);
 	});
 
@@ -187,7 +199,8 @@ describe("scenario contract", () => {
 					malformed.push(`${where} has id '${scenario.id}', expected ${prefix}<number>`);
 				}
 				const previous = seen.get(scenario.id);
-				if (previous !== undefined) malformed.push(`${previous} and ${where} share id '${scenario.id}'`);
+				if (previous !== undefined)
+					malformed.push(`${previous} and ${where} share id '${scenario.id}'`);
 				else seen.set(scenario.id, where);
 			}
 		}
@@ -197,13 +210,16 @@ describe("scenario contract", () => {
 	test("scenario counts do not silently shrink", () => {
 		const shrunk = features
 			.filter(feature => feature.scenarios.length < (MINIMUM_SCENARIOS[feature.file] ?? 0))
-			.map(feature => `${feature.file}: ${feature.scenarios.length} < ${MINIMUM_SCENARIOS[feature.file]}`);
+			.map(
+				feature =>
+					`${feature.file}: ${feature.scenarios.length} < ${MINIMUM_SCENARIOS[feature.file]}`,
+			);
 		expect(shrunk).toEqual([]);
 	});
 
 	test("the unsupported allowlist is exactly the unimplemented set", () => {
-		const unimplemented = [...missingById.keys()].sort();
-		expect(unimplemented).toEqual(Object.keys(KNOWN_UNSUPPORTED).sort());
+		const unimplemented = [...missingById.keys()].toSorted();
+		expect(unimplemented).toEqual(Object.keys(KNOWN_UNSUPPORTED).toSorted());
 	});
 
 	test("@pending marks exactly the allowlisted scenarios", () => {
@@ -211,23 +227,26 @@ describe("scenario contract", () => {
 			.flatMap(feature => feature.scenarios)
 			.filter(scenario => scenario.tags.includes("pending"))
 			.map(scenario => scenario.id)
-			.sort();
-		expect(pending).toEqual(Object.keys(KNOWN_UNSUPPORTED).sort());
+			.toSorted();
+		expect(pending).toEqual(Object.keys(KNOWN_UNSUPPORTED).toSorted());
 	});
 
 	test("an allowlist entry is a real, correctly located unsupported scenario", () => {
 		const problems: string[] = [];
 		for (const [id, entry] of Object.entries(KNOWN_UNSUPPORTED)) {
-			const matches = features.flatMap(feature => feature.scenarios.map(scenario => ({ feature, scenario })))
+			const matches = features
+				.flatMap(feature => feature.scenarios.map(scenario => ({ feature, scenario })))
 				.filter(item => item.scenario.id === id);
 			if (matches.length !== 1) {
 				problems.push(`${id} appears ${matches.length} times; expected exactly one scenario`);
 				continue;
 			}
 			const found = matches[0]!;
-			if (found.feature.file !== entry.file) problems.push(`${id} is in ${found.feature.file}, allowlist says ${entry.file}`);
+			if (found.feature.file !== entry.file)
+				problems.push(`${id} is in ${found.feature.file}, allowlist says ${entry.file}`);
 			if (!found.scenario.tags.includes("pending")) problems.push(`${id} lacks the @pending tag`);
-			if (!missingById.has(id)) problems.push(`${id} is now executable; remove it from KNOWN_UNSUPPORTED`);
+			if (!missingById.has(id))
+				problems.push(`${id} is now executable; remove it from KNOWN_UNSUPPORTED`);
 		}
 		expect(problems).toEqual([]);
 	});

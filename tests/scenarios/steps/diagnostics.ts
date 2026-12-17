@@ -114,12 +114,18 @@ export function createJevWorld(
 	world.results = {};
 	world.info = {};
 	const ui = asRecord(ctx["ui"]);
-	if (ui !== undefined) ui["notify"] = (message: string) => { world.notices.push(message); };
+	if (ui !== undefined)
+		ui["notify"] = (message: string) => {
+			world.notices.push(message);
+		};
 	const send = pi.api.sendMessage;
 	if (send !== undefined) {
 		pi.api.sendMessage = (
 			payload: unknown,
-			sendOptions?: { deliverAs?: "steer" | "followUp" | "nextTurn" | "aside"; triggerTurn?: boolean },
+			sendOptions?: {
+				deliverAs?: "steer" | "followUp" | "nextTurn" | "aside";
+				triggerTurn?: boolean;
+			},
 		) => {
 			world.sends.push({ payload: asRecord(payload) ?? {}, options: sendOptions });
 			send(payload, sendOptions);
@@ -127,7 +133,11 @@ export function createJevWorld(
 	}
 	const judge: Judge = async (state, questions) => {
 		const active = world.gate;
-		if (active !== undefined && (active.question === undefined || questions.some(question => question.name === active.question))) {
+		if (
+			active !== undefined &&
+			(active.question === undefined ||
+				questions.some(question => question.name === active.question))
+		) {
 			active.open();
 			await active.released;
 		}
@@ -150,11 +160,13 @@ export function setup(value: unknown): JevWorld {
 }
 
 export function lastMessage(world: JevWorld, customType: string): string {
-	return world.pi.messages.filter(message => message.customType === customType).at(-1)?.content ?? "";
+	return (
+		world.pi.messages.filter(message => message.customType === customType).at(-1)?.content ?? ""
+	);
 }
 
 export function lastSend(world: JevWorld, customType: string): Capture | undefined {
-	return [...world.sends].reverse().find(entry => entry.payload["customType"] === customType);
+	return [...world.sends].toReversed().find(entry => entry.payload["customType"] === customType);
 }
 
 /** The `jev_context` report: objective, sources, revision, findings, acceptance and effects. */
@@ -162,7 +174,10 @@ export async function observe(world: JevWorld): Promise<Record<string, unknown>>
 	return toolDetails(await world.pi.callTool("jev_context", { action: "list" }, world.ctx));
 }
 
-export function counts(details: Record<string, unknown>, name: "checks" | "work"): Record<string, number> {
+export function counts(
+	details: Record<string, unknown>,
+	name: "checks" | "work",
+): Record<string, number> {
 	return (asRecord(asRecord(details["diagnostics"])?.[name]) ?? {}) as Record<string, number>;
 }
 
@@ -170,8 +185,8 @@ export function resultCounts(result: unknown, name: "checks" | "work"): Record<s
 	return counts(toolDetails(result), name);
 }
 
-export function total(counts: Record<string, number>): number {
-	return Object.values(counts).reduce((sum, value) => sum + value, 0);
+export function total(tally: Record<string, number>): number {
+	return Object.values(tally).reduce((sum, value) => sum + value, 0);
 }
 
 export function judgeQuestions(world: JevWorld): string[] {
@@ -246,7 +261,10 @@ function choiceConsult(): Record<string, unknown> {
 }
 
 /** Register the development task through the real triage tool. */
-export async function ensureTask(world: JevWorld, options: { external?: boolean } = {}): Promise<void> {
+export async function ensureTask(
+	world: JevWorld,
+	options: { external?: boolean } = {},
+): Promise<void> {
 	if (world.taskRegistered === true) return;
 	world.table["needs_development"] = { probability: 0.95 };
 	world.table["external_deliverable"] = { probability: options.external === true ? 0.95 : 0 };
@@ -296,13 +314,22 @@ export async function approvePlan(world: JevWorld): Promise<void> {
 		{
 			phase: "detail",
 			plan: PLAN_URL,
-			topic: { id: "collect", section: PLAN_BODY.trimEnd(), paths: ["src/a.ts"], requirement: REQUEST },
+			topic: {
+				id: "collect",
+				section: PLAN_BODY.trimEnd(),
+				paths: ["src/a.ts"],
+				requirement: REQUEST,
+			},
 			evidence: PLAN_EVIDENCE,
 		},
 		world.ctx,
 	);
 	expect(toolDetails(detail)["verdict"]).toBe("serves");
-	const finalized = await world.pi.callTool("jev_plan_review", { phase: "finalize", plan: PLAN_URL, evidence: PLAN_EVIDENCE }, world.ctx);
+	const finalized = await world.pi.callTool(
+		"jev_plan_review",
+		{ phase: "finalize", plan: PLAN_URL, evidence: PLAN_EVIDENCE },
+		world.ctx,
+	);
 	expect(toolText(finalized)).toContain("plan approved");
 	world.planApproved = true;
 }
@@ -310,7 +337,11 @@ export async function approvePlan(world: JevWorld): Promise<void> {
 async function recordAction(world: JevWorld, index: number): Promise<void> {
 	await world.pi.emit(
 		"tool_result",
-		toolResultEvent("write", { path: `src/step-${index}.ts`, content: "export const step = 1;" }, "Wrote the file"),
+		toolResultEvent(
+			"write",
+			{ path: `src/step-${index}.ts`, content: "export const step = 1;" },
+			"Wrote the file",
+		),
 		world.ctx,
 	);
 }
@@ -324,16 +355,32 @@ function requirementsParams(item: string): Record<string, unknown> {
 	};
 }
 
-async function launchEffect(world: JevWorld, tool: string, input: Record<string, unknown>, jobId: string): Promise<void> {
-	const event = toolResultEvent(tool, input, "launched the background effect") as Record<string, unknown>;
+async function launchEffect(
+	world: JevWorld,
+	tool: string,
+	input: Record<string, unknown>,
+	jobId: string,
+): Promise<void> {
+	const event = toolResultEvent(tool, input, "launched the background effect") as Record<
+		string,
+		unknown
+	>;
 	event["details"] = { async: { jobId, type: tool } };
 	await world.pi.emit("tool_result", event, world.ctx);
 }
 
-async function terminalEffect(world: JevWorld, job: Record<string, unknown>, timestamp: number): Promise<void> {
+async function terminalEffect(
+	world: JevWorld,
+	job: Record<string, unknown>,
+	timestamp: number,
+): Promise<void> {
 	await world.pi.emit(
 		"context",
-		{ messages: [{ role: "custom", customType: "async-result", details: { jobs: [job] }, timestamp }] },
+		{
+			messages: [
+				{ role: "custom", customType: "async-result", details: { jobs: [job] }, timestamp },
+			],
+		},
 		world.ctx,
 	);
 }
@@ -351,7 +398,13 @@ given("ordinary Jev diagnostics are enabled for this session", value => {
 given("the host owns tool admission, filesystem permissions and completion", async value => {
 	const world = setup(value);
 	expect(
-		blockReason(await world.pi.emit("tool_call", toolCallEvent("write", { path: "src/notes.ts", content: "export const note = 1;" }), world.ctx)),
+		blockReason(
+			await world.pi.emit(
+				"tool_call",
+				toolCallEvent("write", { path: "src/notes.ts", content: "export const note = 1;" }),
+				world.ctx,
+			),
+		),
 	).toBeUndefined();
 	expect(stopDecision(await world.pi.emit("session_stop", stopEvent(), world.ctx))).toBeUndefined();
 	expect(world.pi.commands.has("jev-continue")).toBe(false);
@@ -380,7 +433,11 @@ when("the executor performs another consequential project action", async value =
 	);
 	await world.pi.emit(
 		"tool_result",
-		toolResultEvent("write", { path: "src/report.ts", content: "export const coverage = 100;" }, "Wrote src/report.ts"),
+		toolResultEvent(
+			"write",
+			{ path: "src/report.ts", content: "export const coverage = 100;" },
+			"Wrote src/report.ts",
+		),
 		world.ctx,
 	);
 });
@@ -390,16 +447,19 @@ then("that action is not refused because of the negative review", value => {
 	expect(blockReason(world.results["action"] as unknown[])).toBeUndefined();
 });
 
-then("the negative review remains recorded with its own boundary and work revision", async value => {
-	const world = setup(value);
-	const details = await observe(world);
-	const findings = details["findings"] as Array<Record<string, unknown>>;
-	expect(findings).toHaveLength(1);
-	expect(findings[0]?.["boundary"]).toBe("jev_review");
-	expect(findings[0]?.["revision"]).toBe(0);
-	expect(asRecord(findings[0]?.["result"])?.["kind"]).toBe("defect");
-	expect(details["revision"]).toBe(1);
-});
+then(
+	"the negative review remains recorded with its own boundary and work revision",
+	async value => {
+		const world = setup(value);
+		const details = await observe(world);
+		const findings = details["findings"] as Array<Record<string, unknown>>;
+		expect(findings).toHaveLength(1);
+		expect(findings[0]?.["boundary"]).toBe("jev_review");
+		expect(findings[0]?.["revision"]).toBe(0);
+		expect(asRecord(findings[0]?.["result"])?.["kind"]).toBe("defect");
+		expect(details["revision"]).toBe(1);
+	},
+);
 
 then("no execution error is invented from the negative verdict", value => {
 	const world = setup(value);
@@ -413,12 +473,15 @@ then("no execution error is invented from the negative verdict", value => {
 // @jev_diagnostics_02
 // ---------------------------------------------------------------------------
 
-given("a development task has no business acceptance and no architecture acceptance", async value => {
-	const world = setup(value);
-	await ensureTask(world);
-	const details = await observe(world);
-	expect(details["acceptance"]).toEqual([]);
-});
+given(
+	"a development task has no business acceptance and no architecture acceptance",
+	async value => {
+		const world = setup(value);
+		await ensureTask(world);
+		const details = await observe(world);
+		expect(details["acceptance"]).toEqual([]);
+	},
+);
 
 given("one diagnostic finding is recorded at the current revision", async value => {
 	const world = setup(value);
@@ -486,7 +549,11 @@ given("a valid judgment request returns {string}", (value, answer) => {
 
 when("the result is classified", async value => {
 	const world = setup(value);
-	world.results["consult"] = await world.pi.callTool("jev_consult", world.info["consult"], world.ctx);
+	world.results["consult"] = await world.pi.callTool(
+		"jev_consult",
+		world.info["consult"],
+		world.ctx,
+	);
 });
 
 then("the recorded class is inconclusive", async value => {
@@ -522,13 +589,23 @@ const INVALID_CALLS: Record<string, { tool: string; params: Record<string, unkno
 	},
 	"jev_review without a target": {
 		tool: "jev_review",
-		params: { kind: "diff", claim: "The report includes coverage.", evidence: [{ kind: "code", quote: "export const coverage = 100;" }] },
+		params: {
+			kind: "diff",
+			claim: "The report includes coverage.",
+			evidence: [{ kind: "code", quote: "export const coverage = 100;" }],
+		},
 	},
 	"jev_search_relevance with one candidate": {
 		tool: "jev_search_relevance",
 		params: {
 			query: "coverage report",
-			candidates: [{ title: "Coverage report", evidence: "bun test: 87 pass", reason: "names the recorded coverage" }],
+			candidates: [
+				{
+					title: "Coverage report",
+					evidence: "bun test: 87 pass",
+					reason: "names the recorded coverage",
+				},
+			],
 		},
 	},
 	"jev_text_review with an empty rule list": {
@@ -556,7 +633,8 @@ when("the submission is rejected locally", value => {
 then("no judge request is made", value => {
 	const world = setup(value);
 	const before = world.info["callsBefore"];
-	if (typeof before !== "number") throw new Error(`the recorded judge call count is missing: ${String(before)}`);
+	if (typeof before !== "number")
+		throw new Error(`the recorded judge call count is missing: ${String(before)}`);
 	expect(world.fake.calls.length).toBe(before);
 });
 
@@ -601,8 +679,16 @@ then("the corrected call remains possible", async value => {
 				{
 					query: "coverage report",
 					candidates: [
-						{ title: "Coverage report", evidence: "bun test: 87 pass", reason: "names the recorded coverage" },
-						{ title: "Release notes", evidence: "CHANGELOG entry", reason: "describes the release" },
+						{
+							title: "Coverage report",
+							evidence: "bun test: 87 pass",
+							reason: "names the recorded coverage",
+						},
+						{
+							title: "Release notes",
+							evidence: "CHANGELOG entry",
+							reason: "describes the release",
+						},
 					],
 				},
 				world.ctx,
@@ -612,7 +698,10 @@ then("the corrected call remains possible", async value => {
 			world.table["text_rule_1"] = { probability: 0.05 };
 			world.results["corrected"] = await world.pi.callTool(
 				"jev_text_review",
-				{ text: "The report is complete.", rules: [{ class: "clarity", rule: "Prefer direct statements." }] },
+				{
+					text: "The report is complete.",
+					rules: [{ class: "clarity", rule: "Prefer direct statements." }],
+				},
 				world.ctx,
 			);
 	}
@@ -680,7 +769,11 @@ given("a requirements submission was refused with exact material at revision 3",
 	world.table["coverage"] = { probability: 0.05 };
 	world.table["item_1"] = { probability: 0.05 };
 	world.info["original"] = requirementsParams("Collect the coverage numbers.");
-	world.results["requirements"] = await world.pi.callTool("jev_requirements", world.info["original"], world.ctx);
+	world.results["requirements"] = await world.pi.callTool(
+		"jev_requirements",
+		world.info["original"],
+		world.ctx,
+	);
 	expect(toolDetails(world.results["requirements"])["approved"]).toBe(false);
 	const details = await observe(world);
 	const findings = details["findings"] as Array<Record<string, unknown>>;
@@ -719,14 +812,17 @@ then("the original boundary, revision, submitted JSON and result remain readable
 	expect(typeof result?.["text"]).toBe("string");
 });
 
-then("the later attempt appears in the activity diagnostics without replacing that finding", async value => {
-	const world = setup(value);
-	const details = await observe(world);
-	const findings = details["findings"] as Array<Record<string, unknown>>;
-	expect(findings[1]?.["revision"]).toBe(4);
-	expect(String(findings[1]?.["material"])).toContain("Publish the coverage summary");
-	expect(counts(details, "checks")["failed"]).toBe(2);
-});
+then(
+	"the later attempt appears in the activity diagnostics without replacing that finding",
+	async value => {
+		const world = setup(value);
+		const details = await observe(world);
+		const findings = details["findings"] as Array<Record<string, unknown>>;
+		expect(findings[1]?.["revision"]).toBe(4);
+		expect(String(findings[1]?.["material"])).toContain("Publish the coverage summary");
+		expect(counts(details, "checks")["failed"]).toBe(2);
+	},
+);
 
 // ---------------------------------------------------------------------------
 // @jev_diagnostics_07
@@ -755,19 +851,22 @@ then("details.diagnostics contains a checks group and a work group", value => {
 	}
 });
 
-then("each group contains exactly passed, failed, inconclusive, unavailable and not_checked", value => {
-	const world = setup(value);
-	const diagnostics = asRecord(toolDetails(world.results["context"])["diagnostics"]);
-	for (const name of ["checks", "work"]) {
-		expect(Object.keys(asRecord(diagnostics?.[name]) ?? {}).sort()).toEqual([
-			"failed",
-			"inconclusive",
-			"not_checked",
-			"passed",
-			"unavailable",
-		]);
-	}
-});
+then(
+	"each group contains exactly passed, failed, inconclusive, unavailable and not_checked",
+	value => {
+		const world = setup(value);
+		const diagnostics = asRecord(toolDetails(world.results["context"])["diagnostics"]);
+		for (const name of ["checks", "work"]) {
+			expect(Object.keys(asRecord(diagnostics?.[name]) ?? {}).toSorted()).toEqual([
+				"failed",
+				"inconclusive",
+				"not_checked",
+				"passed",
+				"unavailable",
+			]);
+		}
+	},
+);
 
 then("checks counts judged activity results", value => {
 	const world = setup(value);
@@ -797,7 +896,11 @@ when("a consequential tool result completes", async value => {
 	world.gate = gate("action");
 	await world.pi.emit(
 		"tool_result",
-		toolResultEvent("write", { path: "src/a.ts", content: "export const coverage = 100;" }, "Wrote src/a.ts"),
+		toolResultEvent(
+			"write",
+			{ path: "src/a.ts", content: "export const coverage = 100;" },
+			"Wrote src/a.ts",
+		),
 		world.ctx,
 	);
 });
@@ -817,9 +920,17 @@ then("an action-conformance diagnostic runs in the background", async value => {
 	let admission: unknown[] | undefined;
 	let stop: unknown[] | undefined;
 	void world.pi
-		.emit("tool_call", toolCallEvent("write", { path: "src/b.ts", content: "export const more = 1;" }), world.ctx)
-		.then(result => { admission = result; });
-	void world.pi.emit("session_stop", stopEvent(), world.ctx).then(result => { stop = result; });
+		.emit(
+			"tool_call",
+			toolCallEvent("write", { path: "src/b.ts", content: "export const more = 1;" }),
+			world.ctx,
+		)
+		.then(result => {
+			admission = result;
+		});
+	void world.pi.emit("session_stop", stopEvent(), world.ctx).then(result => {
+		stop = result;
+	});
 	const checkpoint = Promise.withResolvers<void>();
 	setImmediate(() => checkpoint.resolve());
 	await checkpoint.promise;
@@ -831,14 +942,19 @@ then("an action-conformance diagnostic runs in the background", async value => {
 	expect(await untilSettled(async () => judgeQuestions(world).includes("action"))).toBe(true);
 });
 
-then("the next tool call and the session stop do not wait for that background check", async value => {
-	const world = setup(value);
-	expect(world.info["admissionResolved"]).toBe(true);
-	expect(world.info["stopResolved"]).toBe(true);
-	expect(blockReason(world.info["admission"] as unknown[])).toBeUndefined();
-	expect(stopDecision(world.info["stop"] as unknown[])).toBeUndefined();
-	expect(await untilSettled(async () => counts(await observe(world), "work")["passed"] === 1)).toBe(true);
-});
+then(
+	"the next tool call and the session stop do not wait for that background check",
+	async value => {
+		const world = setup(value);
+		expect(world.info["admissionResolved"]).toBe(true);
+		expect(world.info["stopResolved"]).toBe(true);
+		expect(blockReason(world.info["admission"] as unknown[])).toBeUndefined();
+		expect(stopDecision(world.info["stop"] as unknown[])).toBeUndefined();
+		expect(
+			await untilSettled(async () => counts(await observe(world), "work")["passed"] === 1),
+		).toBe(true);
+	},
+);
 
 // ---------------------------------------------------------------------------
 // @jev_diagnostics_09
@@ -984,11 +1100,13 @@ then("the report names the boundary, work revision and decision class", value =>
 	expect(findings[0]?.["boundary"]).toBe("jev_review");
 	expect(findings[0]?.["revision"]).toBe(0);
 	expect(asRecord(findings[0]?.["result"])?.["kind"]).toBe("defect");
-	expect(toolText(setup(value).results["report"])).toContain("\"boundary\": \"jev_review\"");
+	expect(toolText(setup(value).results["report"])).toContain('"boundary": "jev_review"');
 });
 
 then("it does not call uncertainty a defect", value => {
-	const findings = toolDetails(setup(value).results["report"])["findings"] as Array<Record<string, unknown>>;
+	const findings = toolDetails(setup(value).results["report"])["findings"] as Array<
+		Record<string, unknown>
+	>;
 	const uncertain = findings[1];
 	expect(uncertain?.["boundary"]).toBe("jev_consult");
 	expect(asRecord(uncertain?.["result"])?.["kind"]).toBe("unclear");
@@ -1024,7 +1142,8 @@ when("the executor resubmits byte-identical material at the same binding", async
 then("no additional judge request is made", value => {
 	const world = setup(value);
 	const before = world.info["calls"];
-	if (typeof before !== "number") throw new Error(`the recorded judge call count is missing: ${String(before)}`);
+	if (typeof before !== "number")
+		throw new Error(`the recorded judge call count is missing: ${String(before)}`);
 	expect(world.fake.calls.length).toBe(before);
 });
 
@@ -1032,11 +1151,16 @@ then("the original inconclusive result remains the current diagnostic", async va
 	const world = setup(value);
 	const original = toolDetails(world.results["first"])["resultId"];
 	expect(toolDetails(world.results["second"])).toMatchObject({
-		resultId: original, replayed: true, kind: "unclear", verdict: "unsettled",
+		resultId: original,
+		replayed: true,
+		kind: "unclear",
+		verdict: "unsettled",
 	});
-	expect((await observe(world))["results"]).toEqual(expect.arrayContaining([
-		expect.objectContaining({ id: original, applicability: "current", status: "inconclusive" }),
-	]));
+	expect((await observe(world))["results"]).toEqual(
+		expect.arrayContaining([
+			expect.objectContaining({ id: original, applicability: "current", status: "inconclusive" }),
+		]),
+	);
 });
 
 then("neither repetition nor an attempt count becomes permission or an approval", async value => {
@@ -1052,15 +1176,22 @@ then("neither repetition nor an attempt count becomes permission or an approval"
 // @jev_diagnostics_13
 // ---------------------------------------------------------------------------
 
-given("the executor reads a project file or runs a recognized literal read command", async value => {
-	const world = setup(value);
-	await world.pi.emit(
-		"tool_result",
-		toolResultEvent("read", { path: "src/report.ts" }, "export const coverage = 100;"),
-		world.ctx,
-	);
-	await world.pi.emit("tool_result", toolResultEvent("bash", { command: "ls src" }, "report.ts"), world.ctx);
-});
+given(
+	"the executor reads a project file or runs a recognized literal read command",
+	async value => {
+		const world = setup(value);
+		await world.pi.emit(
+			"tool_result",
+			toolResultEvent("read", { path: "src/report.ts" }, "export const coverage = 100;"),
+			world.ctx,
+		);
+		await world.pi.emit(
+			"tool_result",
+			toolResultEvent("bash", { command: "ls src" }, "report.ts"),
+			world.ctx,
+		);
+	},
+);
 
 when("the tool result is observed", async value => {
 	const world = setup(value);
@@ -1079,7 +1210,13 @@ then("no judgment is requested merely to observe existing state", value => {
 then("the observation is not held for missing planning", async value => {
 	const world = setup(value);
 	expect(
-		blockReason(await world.pi.emit("tool_call", toolCallEvent("write", { path: "src/a.ts", content: "export const a = 1;" }), world.ctx)),
+		blockReason(
+			await world.pi.emit(
+				"tool_call",
+				toolCallEvent("write", { path: "src/a.ts", content: "export const a = 1;" }),
+				world.ctx,
+			),
+		),
 	).toBeUndefined();
 	expect(stopDecision(await world.pi.emit("session_stop", stopEvent(), world.ctx))).toBeUndefined();
 });
@@ -1089,9 +1226,15 @@ then("the observation is not held for missing planning", async value => {
 // ---------------------------------------------------------------------------
 
 const OPERATIONS: Record<string, { tool: string; input: Record<string, unknown> }> = {
-	"an unknown tool or MCP route": { tool: "mcp__custom_route", input: { spreadsheetId: "sheet-1" } },
+	"an unknown tool or MCP route": {
+		tool: "mcp__custom_route",
+		input: { spreadsheetId: "sheet-1" },
+	},
 	"eval or delegated task code": { tool: "eval", input: { language: "python", code: "print(1)" } },
-	"an LSP action that can apply an edit": { tool: "lsp", input: { action: "rename", file: "src/a.ts", new_name: "b" } },
+	"an LSP action that can apply an edit": {
+		tool: "lsp",
+		input: { action: "rename", file: "src/a.ts", new_name: "b" },
+	},
 	"a shell command that changes the tree": { tool: "bash", input: { command: "rm -rf build" } },
 	"a publication command": { tool: "bash", input: { command: "npm publish" } },
 };
@@ -1105,11 +1248,21 @@ given("the executor invokes {string}", (value, operation) => {
 
 when("the call is classified", async value => {
 	const world = setup(value);
-	const operation = world.info["operation"] as { tool: string; input: Record<string, unknown> } | undefined;
+	const operation = world.info["operation"] as
+		| { tool: string; input: Record<string, unknown> }
+		| undefined;
 	if (operation !== undefined) {
 		world.info["consequential"] = isConsequentialMutation(operation.tool, operation.input);
-		world.info["admission"] = await world.pi.emit("tool_call", toolCallEvent(operation.tool, operation.input), world.ctx);
-		await world.pi.emit("tool_result", toolResultEvent(operation.tool, operation.input, "the invocation completed"), world.ctx);
+		world.info["admission"] = await world.pi.emit(
+			"tool_call",
+			toolCallEvent(operation.tool, operation.input),
+			world.ctx,
+		);
+		await world.pi.emit(
+			"tool_result",
+			toolResultEvent(operation.tool, operation.input, "the invocation completed"),
+			world.ctx,
+		);
 		return;
 	}
 	// A write to an `xd://` Jev device names a diagnostic tool, not a project path.
@@ -1118,7 +1271,11 @@ when("the call is classified", async value => {
 	const details = await observe(world);
 	world.info["revisionBefore"] = details["revision"];
 	world.info["checksBefore"] = { ...counts(details, "checks") };
-	await world.pi.emit("tool_result", toolResultEvent("write", input, "dispatched to xd://jev_anti_slop"), world.ctx);
+	await world.pi.emit(
+		"tool_result",
+		toolResultEvent("write", input, "dispatched to xd://jev_anti_slop"),
+		world.ctx,
+	);
 });
 
 then("it is recorded as consequential work", async value => {
@@ -1139,17 +1296,20 @@ then("the classification does not itself refuse the call", value => {
 // @jev_diagnostics_15
 // ---------------------------------------------------------------------------
 
-given("an asynchronous launch recorded a pending effect with job id, tool type and start time", async value => {
-	const world = setup(value);
-	await approvePlan(world);
-	await launchEffect(world, "bash", { command: "bun run deploy" }, "job-1");
-	const details = await observe(world);
-	const pending = details["pendingEffects"] as Array<Record<string, unknown>>;
-	expect(pending).toHaveLength(1);
-	expect(pending[0]?.["jobId"]).toBe("job-1");
-	expect(pending[0]?.["tool"]).toBe("bash");
-	world.info["revisionAfterLaunch"] = details["revision"];
-});
+given(
+	"an asynchronous launch recorded a pending effect with job id, tool type and start time",
+	async value => {
+		const world = setup(value);
+		await approvePlan(world);
+		await launchEffect(world, "bash", { command: "bun run deploy" }, "job-1");
+		const details = await observe(world);
+		const pending = details["pendingEffects"] as Array<Record<string, unknown>>;
+		expect(pending).toHaveLength(1);
+		expect(pending[0]?.["jobId"]).toBe("job-1");
+		expect(pending[0]?.["tool"]).toBe("bash");
+		world.info["revisionAfterLaunch"] = details["revision"];
+	},
+);
 
 when("a terminal async result with the same job id and type arrives later", async value => {
 	const world = setup(value);
@@ -1168,9 +1328,9 @@ then("the pending effect settles and its action diagnostic runs", async value =>
 
 then("the settled effect advances work evidence once", async value => {
 	const world = setup(value);
-	expect(
-		await untilSettled(async () => counts(await observe(world), "work")["passed"] === 1),
-	).toBe(true);
+	expect(await untilSettled(async () => counts(await observe(world), "work")["passed"] === 1)).toBe(
+		true,
+	);
 	const details = await observe(world);
 	expect(details["revision"]).toBe((world.info["revisionAfterLaunch"] as number) + 1);
 	world.info["revisionAfterSettle"] = details["revision"];
@@ -1184,16 +1344,36 @@ then("replaying the same terminal result does not count it twice", async value =
 	expect(counts(details, "work")["passed"]).toBe(1);
 });
 
-then("a mismatched job id, mismatched tool type or earlier timestamp does not settle it", async value => {
-	const world = setup(value);
-	const started = Date.now();
-	await launchEffect(world, "task", { context: "collect the numbers", tasks: [{ task: "read only", solutionSpace: "one fix" }] }, "job-2");
-	await terminalEffect(world, { jobId: "other-job", status: "completed", type: "task" }, Date.now() + 1);
-	await terminalEffect(world, { jobId: "job-2", status: "completed", type: "bash" }, Date.now() + 1);
-	await terminalEffect(world, { jobId: "job-2", status: "completed", type: "task" }, started - 1000);
-	const pending = (await observe(world))["pendingEffects"] as Array<Record<string, unknown>>;
-	expect(pending.map(entry => entry["jobId"])).toContain("job-2");
-});
+then(
+	"a mismatched job id, mismatched tool type or earlier timestamp does not settle it",
+	async value => {
+		const world = setup(value);
+		const started = Date.now();
+		await launchEffect(
+			world,
+			"task",
+			{ context: "collect the numbers", tasks: [{ task: "read only", solutionSpace: "one fix" }] },
+			"job-2",
+		);
+		await terminalEffect(
+			world,
+			{ jobId: "other-job", status: "completed", type: "task" },
+			Date.now() + 1,
+		);
+		await terminalEffect(
+			world,
+			{ jobId: "job-2", status: "completed", type: "bash" },
+			Date.now() + 1,
+		);
+		await terminalEffect(
+			world,
+			{ jobId: "job-2", status: "completed", type: "task" },
+			started - 1000,
+		);
+		const pending = (await observe(world))["pendingEffects"] as Array<Record<string, unknown>>;
+		expect(pending.map(entry => entry["jobId"])).toContain("job-2");
+	},
+);
 
 then("the unsettled effect remains recorded as not checked", async value => {
 	const world = setup(value);
