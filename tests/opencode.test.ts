@@ -1,5 +1,6 @@
 /** The OpenCode bridge against a fake plugin context that freezes what it hands over, like OpenCode. */
 import { describe, expect, test } from "bun:test";
+import { EventEmitter, on } from "node:events";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,9 +17,14 @@ const deepFreeze = <T>(value: T): T => {
 };
 
 type Fn = (...args: any[]) => any;
+type Metadata = Record<string, unknown>;
+type StepMessage = { text: string; description?: string; metadata?: Metadata };
+type Message = { role: string; content: { type: string; text: string }[]; metadata?: Metadata };
+type Result = { content?: unknown; metadata?: Metadata; error?: string; info?: unknown };
 
 async function bridge(parents: Record<string, string> = {}, options: { sidebar?: boolean } = {}) {
 	const directory = await mkdtemp(join(tmpdir(), "jev-opencode-"));
+	const events = new EventEmitter();
 	const tools = new Map<string, { execute: Fn; input: unknown; options: unknown }>();
 	const hooks = new Map<string, Fn>();
 	const commands = new Map<string, Fn>();
@@ -67,7 +73,12 @@ async function bridge(parents: Record<string, string> = {}, options: { sidebar?:
 				...(parents[sessionID] ? { parentID: parents[sessionID] } : {}),
 			}),
 		},
-		event: { subscribe: async function* () {} },
+		event: {
+			subscribe: async function* ({ types, signal }: { types: string[]; signal: AbortSignal }) {
+				for await (const [event] of on(events, "event", { signal }))
+					if (types.includes(event.type)) yield event;
+			},
+		},
 	};
 	const host = createOpenCodeHost(ctx as never, { codemode: false, ...options });
 	const { judge, calls } = answeringJudge({
@@ -75,10 +86,33 @@ async function bridge(parents: Record<string, string> = {}, options: { sidebar?:
 		needs_development: { probability: 0.95 },
 		coverage: { probability: 0.95 },
 		item_1: { label: "supported", probability: 0.95 },
+		requirement_1: { label: "observed" },
+		requirement_1_execution: { label: "evidence_1" },
+		requirement_1_code: { label: "not_needed" },
+		amendment: { label: "continue" },
 	});
-	createJevController({ judge, config: boundaryConfig(), zod: host.zod }).register(host);
+	let answering = Promise.resolve();
+	/** Holds every judge answer until the returned function is called. */
+	const holdJudge = () => {
+		const { promise, resolve } = Promise.withResolvers<void>();
+		answering = promise;
+		return resolve;
+	};
+	createJevController({
+		judge: async (...request) => {
+			await answering;
+			return judge(...request);
+		},
+		config: boundaryConfig(),
+		zod: host.zod,
+	}).register(host);
 	await host.activate();
 	const sessionID = "ses_1";
+	/** Emits an OpenCode event and lets the bridge handle it. */
+	const publish = async (type: string, data: Metadata = {}) => {
+		events.emit("event", { type, data: { sessionID, ...data } });
+		await settle();
+	};
 	const call = async (name: string, input: unknown, session: string = sessionID) => {
 		const result = await tools
 			.get(name)!
@@ -90,6 +124,95 @@ async function bridge(parents: Record<string, string> = {}, options: { sidebar?:
 	};
 	const hook = (name: string, event: Record<string, unknown>) =>
 		hooks.get(name)!({ sessionID, ...event });
+
+	/** Each session's messages, as OpenCode stores them. */
+	const histories = new Map<string, Message[]>();
+	const historyOf = (id: string) => histories.get(id) ?? histories.set(id, []).get(id)!;
+	const record = ({ text, metadata }: StepMessage, id: string) =>
+		historyOf(id).push({
+			role: "user",
+			content: [{ type: "text", text }],
+			...(metadata === undefined ? {} : { metadata }),
+		});
+	/** One request built from the history, shaped by the bridge. */
+	const request = async (kind: "context" | "compaction" | "generate", id = sessionID) => {
+		const event = {
+			sessionID: id,
+			system: [] as { type: string; text: string }[],
+			messages: [...historyOf(id)],
+			tools: { jev_requirements: {}, jev_acceptance: {}, read: {} } as Record<string, unknown>,
+		};
+		await hooks.get(`session.${kind}`)!(event);
+		return {
+			...event,
+			texts: event.messages.flatMap(entry => entry.content.map(part => part.text)),
+		};
+	};
+	/** One model step: the step hook adds messages, then OpenCode delivers the input and builds the request. */
+	const step = async (input: StepMessage[] = [], id = sessionID) => {
+		const event = { sessionID: id, first: input.length > 0, messages: [] as StepMessage[] };
+		await hooks.get("session.experimental.step")!(event);
+		for (const message of [...event.messages, ...input]) record(message, id);
+		return { ...(await request("context", id)), added: event.messages };
+	};
+	const prompt = async (text: string, id = sessionID) => {
+		await hook("session.prompt", { sessionID: id, prompt: { text } });
+		return step([{ text }], id);
+	};
+	const idle = (running: unknown[] = [], id = sessionID) =>
+		hook("session.experimental.idle", { sessionID: id, background: running });
+	/** One tool call through both tool hooks. */
+	const tool = async (name: string, input: unknown, result: Result = {}, id = sessionID) => {
+		const { content = "ok", metadata, error, info } = result;
+		const base = { tool: name, input, id: `call-${Math.random()}`, info, sessionID: id };
+		await hook("tool.execute.before", deepFreeze({ ...base }));
+		await hook(
+			"tool.execute.after",
+			deepFreeze({
+				...base,
+				...(error === undefined
+					? { status: "completed", result: { content, metadata } }
+					: { status: "error", error: { message: error } }),
+			}),
+		);
+	};
+	const shell = (command: string, content: unknown, metadata: Metadata = {}, id = sessionID) =>
+		tool("shell", { command }, { content, metadata: { status: "completed", ...metadata } }, id);
+	/** Registers a request with one approved requirement, so acceptance has something to judge. */
+	const approve = async () => {
+		await prompt("Implement a coverage dashboard");
+		await call("jev_requirements", {
+			items: [{ text: "A coverage dashboard is shown.", source: "coverage dashboard" }],
+		});
+	};
+	/** What each judged acceptance check submitted as evidence. */
+	const reviews = () =>
+		calls
+			.map(entry => entry.state as { check?: string; submittedEvidence?: { quote: string }[] })
+			.filter(state => state.check === "observed_outcome")
+			.map(state => state.submittedEvidence!.map(item => item.quote));
+	const acceptance = async () => (await call("jev_acceptance", { aspect: "outcome" })).content;
+	/** The evidence an acceptance check has now. */
+	const evidence = async (): Promise<string[]> =>
+		(await acceptance()).includes("carry no execution or code evidence") ? [] : reviews().at(-1)!;
+	/** A command whose call returned while it still runs. */
+	const background = (command: string, shellID: string, input: Metadata = {}, id = sessionID) =>
+		tool(
+			"shell",
+			{ command, ...input },
+			{
+				content: `Command moved to the background (shell ID: ${shellID}).`,
+				metadata: { shellID, status: "running", truncated: false },
+			},
+			id,
+		);
+	/** The end of a background command: OpenCode queues a notice, which wakes the session. */
+	const end = (shellID: string, command: string, text: string, metadata: Metadata = {}) =>
+		publish("session.inbox.enqueued", {
+			item: { type: "synthetic", payload: ended(shellID, command, text, metadata) },
+		});
+	const cancel = (shellID: string) =>
+		publish("experimental.job.updated", { info: { kind: "shell", shellID, status: "cancelled" } });
 	return {
 		directory,
 		host,
@@ -99,11 +222,43 @@ async function bridge(parents: Record<string, string> = {}, options: { sidebar?:
 		synthetic,
 		notices,
 		calls,
+		holdJudge,
 		call,
 		hook,
 		sessionID,
+		publish,
+		historyOf,
+		record,
+		request,
+		step,
+		prompt,
+		idle,
+		tool,
+		shell,
+		approve,
+		reviews,
+		acceptance,
+		evidence,
+		background,
+		end,
+		cancel,
 	};
 }
+
+/** OpenCode's notice that a background shell command ended. */
+const ended = (
+	shellID: string,
+	command: string,
+	text: string,
+	metadata: Metadata = {},
+): StepMessage => {
+	const state = metadata["state"] ?? "completed";
+	return {
+		text: `<background-result kind="shell" id="${shellID}" state="${state}" command="${command}">\n${text}\n</background-result>`,
+		description: command,
+		metadata: { source: "shell", shellID, jobID: shellID, truncated: false, state, ...metadata },
+	};
+};
 
 /** Let a background (not awaited) hook handler finish. */
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
@@ -134,9 +289,8 @@ describe("OpenCode bridge", () => {
 	});
 
 	test("a frozen tool result does not break later checks", async () => {
-		const { call, hook } = await bridge();
-		await hook("session.prompt", { prompt: { text: "Add a --dry-run flag" } });
-		await hook("session.context", { system: [], messages: [] });
+		const { prompt, call } = await bridge();
+		await prompt("Add a --dry-run flag");
 		const first = await call("jev_consult", {
 			mode: "boolean",
 			question: "Is it?",
@@ -180,131 +334,160 @@ describe("OpenCode bridge", () => {
 		expect((notices.at(-1)!.data as { text: string }).text).toContain("Session mode: on.");
 	});
 
-	test("the prompt injects the workflow once and owner-only notices never reach the model", async () => {
-		const { hook, commands, synthetic, sessionID } = await bridge();
-		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
-		const system: { text: string }[] = [];
-		await hook("session.context", { system, messages: [] });
-		expect(system.map(part => part.text).join("\n")).toContain("jev_requirements");
-		await commands.get("jev-status")!({ sessionID, prompt: { text: "" }, delivery: "queue" });
-		expect(synthetic.at(-1)).toMatchObject({
-			sessionID,
-			resume: false,
-			metadata: { jevstice: "owner-only" },
+	test("every request carries the same workflow text, whatever Jev has to say", async () => {
+		const { prompt, step, request, call, tool, evidence, publish, idle } = await bridge();
+		const systems = [(await prompt("Implement a coverage dashboard")).system];
+		expect(systems[0]!.map(part => part.text).join("\n")).toContain("jev_requirements");
+		await call("jev_requirements", {
+			items: [{ text: "A coverage dashboard is shown.", source: "coverage dashboard" }],
 		});
-		const messages = [{ role: "user", metadata: { jevstice: "owner-only" } }, { role: "user" }];
-		await hook("session.context", { system: [], messages });
-		expect(messages).toEqual([{ role: "user" }]);
+		systems.push((await step()).system);
+		await tool("webfetch", { url: "https://example.com/docs" }, { content: "Docs" });
+		systems.push((await step()).system);
+		await evidence();
+		systems.push((await step()).system);
+		await idle();
+		systems.push((await prompt("What is the latest stable Node.js release?")).system);
+		systems.push((await request("compaction")).system);
+		await publish("session.compaction.ended");
+		systems.push((await step()).system);
+		systems.push((await request("generate")).system);
+		for (const system of systems) expect(system).toEqual(systems[0]!);
+	});
+
+	test("an owner notice waits for the next step instead of waking the session, and no request has it", async () => {
+		const { prompt, step, request, commands, synthetic, notices, historyOf, sessionID } =
+			await bridge();
+		await prompt("Implement a coverage dashboard");
+		await commands.get("jev-status")!({ sessionID, prompt: { text: "" }, delivery: "queue" });
+		// A synthetic message would make OpenCode send a request that ends with the previous answer.
+		expect(synthetic).toEqual([]);
+		const shown = notices.at(-1)!.data as { text: string };
+		const { added, texts } = await step();
+		expect(added).toEqual([
+			{
+				text: "Jev · Status",
+				description: "Jev · Status",
+				metadata: { jevstice: "owner-only", type: "jev.status", fullText: shown.text },
+			},
+		]);
+		expect(historyOf(sessionID)).toHaveLength(2);
+		expect(texts).toEqual(["Implement a coverage dashboard"]);
+		for (const kind of ["compaction", "generate"] as const)
+			expect((await request(kind)).texts).toEqual(["Implement a coverage dashboard"]);
+		expect((await step()).added).toEqual([]);
+	});
+
+	test("a notice recorded by an earlier version stays out of requests", async () => {
+		const { prompt, step, record, sessionID } = await bridge();
+		await prompt("Implement a coverage dashboard");
+		record(
+			{
+				text: "Session mode: on.",
+				metadata: { jevstice: "owner-only", type: "jev.status" },
+			},
+			sessionID,
+		);
+		expect((await step()).texts).toEqual(["Implement a coverage dashboard"]);
 	});
 
 	test("/jev off stops the injected workflow and tools report a skipped check", async () => {
-		const { hook, commands, call, sessionID } = await bridge();
-		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
-		await hook("session.context", { system: [], messages: [] });
+		const { prompt, step, commands, call, sessionID } = await bridge();
+		await prompt("Implement a coverage dashboard");
 		await commands.get("jev")!({ sessionID, prompt: { text: "off" }, delivery: "queue" });
-		const system: { text: string }[] = [];
-		await hook("session.context", { system, messages: [] });
-		expect(system.map(part => part.text).join("\n")).not.toContain("jev_requirements");
+		const { system, texts } = await step();
+		expect(system).toEqual([]);
+		expect(texts.join("\n")).toContain("The owner turned Jev checks off.");
 		const result = await call("jev_context", { action: "list" });
 		expect(result.content).toContain("Jevstice is off");
 	});
 
+	test("/jev and a repeated /jev on keep the injected workflow", async () => {
+		const { prompt, step, commands, sessionID } = await bridge();
+		const { system } = await prompt("Implement a coverage dashboard");
+		for (const text of ["", "on"]) {
+			await commands.get("jev")!({ sessionID, prompt: { text }, delivery: "queue" });
+			expect((await step()).system).toEqual(system);
+		}
+	});
+
 	test("shell and write calls are observed as execution and code; Jev's own calls are not", async () => {
-		const { hook, call } = await bridge();
-		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
-		await hook("session.context", { system: [], messages: [] });
-		const observe = async (tool: string, input: unknown, content: string) => {
-			await hook("tool.execute.before", deepFreeze({ tool, input, id: `${tool}-1` }));
-			await hook(
-				"tool.execute.after",
-				deepFreeze({ tool, input, id: `${tool}-1`, status: "completed", result: { content } }),
-			);
-		};
-		await observe(
+		const { prompt, tool, call } = await bridge();
+		await prompt("Implement a coverage dashboard");
+		await tool(
 			"write",
 			{ path: "dash.ts", content: "export {}" },
-			"Created file successfully: dash.ts",
+			{ content: "Created file successfully: dash.ts" },
 		);
-		await observe("jev_context", { action: "list" }, "listed");
+		await tool("jev_context", { action: "list" }, { content: "listed" });
 		const status = await call("jev_context", { action: "list" });
 		expect(status.content).toMatch(/Work: 1 total/u);
 	});
 
 	test("research without a fact-check gets one continuation at idle, then is reported as not checked", async () => {
-		const { hook, synthetic, sessionID } = await bridge();
-		await hook("session.prompt", {
-			prompt: { text: "What is the latest stable Node.js release?" },
-		});
-		await hook("session.context", { system: [], messages: [] });
-		const input = { url: "https://nodejs.org/en/about/previous-releases" };
-		await hook("tool.execute.before", deepFreeze({ tool: "webfetch", input, id: "f-1" }));
-		await hook(
-			"tool.execute.after",
-			deepFreeze({
-				tool: "webfetch",
-				input,
-				id: "f-1",
-				status: "completed",
-				result: { content: "Node.js 24 LTS" },
-			}),
+		const { prompt, step, tool, idle, synthetic, notices, sessionID } = await bridge();
+		await prompt("What is the latest stable Node.js release?");
+		await tool(
+			"webfetch",
+			{ url: "https://nodejs.org/en/about/previous-releases" },
+			{ content: "Node.js 24 LTS" },
 		);
-		await hook("session.experimental.idle", { background: [] });
-		const reminder = synthetic.at(-1);
-		expect(reminder).toMatchObject({ sessionID, metadata: { jevstice: "fact-check-reminder" } });
-		expect(String(reminder?.["text"])).toContain("jev_fact_check");
-		expect(reminder?.["resume"]).toBeUndefined();
-		await hook("session.experimental.idle", { background: [] });
-		expect(synthetic.at(-1)).toMatchObject({
+		await idle();
+		expect(synthetic).toHaveLength(1);
+		expect(synthetic[0]).toMatchObject({
+			sessionID,
+			metadata: { jevstice: "fact-check-reminder" },
+		});
+		expect(String(synthetic[0]!["text"])).toContain("jev_fact_check");
+		expect(synthetic[0]!["resume"]).toBeUndefined();
+		await idle();
+		expect(synthetic).toHaveLength(1);
+		expect(notices.at(-1)?.data).toMatchObject({ type: "jev.fact-check-status" });
+		expect((await step()).added[0]).toMatchObject({
+			description: "Jev · Fact-check · Not checked",
 			metadata: { jevstice: "owner-only", type: "jev.fact-check-status" },
 		});
 	});
 
 	test("a write into .opencode/jev/local is the session artifact, not a project change", async () => {
-		const { hook, call, directory } = await bridge();
-		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
-		await hook("session.context", { system: [], messages: [] });
-		const input = {
-			path: join(directory, ".opencode", "jev", "local", "PLAN.md"),
-			content: "# Plan",
-		};
-		await hook("tool.execute.before", deepFreeze({ tool: "write", input, id: "w-1" }));
-		await hook(
-			"tool.execute.after",
-			deepFreeze({
-				tool: "write",
-				input,
-				id: "w-1",
-				status: "completed",
-				result: { content: "ok" },
-			}),
-		);
+		const { prompt, tool, call, directory } = await bridge();
+		await prompt("Implement a coverage dashboard");
+		const path = join(directory, ".opencode", "jev", "local", "PLAN.md");
+		await tool("write", { path, content: "# Plan" });
+		await tool("patch", {
+			patchText:
+				"*** Begin Patch\n*** Add File: .opencode/jev/local/PLAN-2.md\n+# Plan\n*** End Patch",
+		});
 		const status = await call("jev_context", { action: "list" });
 		expect(status.content).toMatch(/Work: 0 total/u);
 	});
 
-	test("approved obligations are added to the system prompt of the next prompt", async () => {
-		const { hook, call } = await bridge();
-		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
-		await hook("session.context", { system: [], messages: [] });
+	test("the approved obligations are sent as a message when they change", async () => {
+		const { prompt, step, call, commands, sessionID } = await bridge();
+		await prompt("Implement a coverage dashboard");
 		const approved = await call("jev_requirements", {
 			items: [{ text: "A coverage dashboard is shown.", source: "coverage dashboard" }],
 		});
 		expect(approved.content).toContain("Requirements approved");
-		await hook("session.prompt", { prompt: { text: "Also add a legend to it" } });
-		const system: { text: string }[] = [];
-		await hook("session.context", { system, messages: [] });
-		const text = system.map(part => part.text).join("\n");
-		expect(text).toContain("Approved obligations for this task");
-		expect(text).toContain("- A coverage dashboard is shown.");
+		const { added, texts } = await step();
+		expect(added).toHaveLength(1);
+		expect(added[0]!.text).toStartWith("<system-update>\nApproved obligations for this task");
+		expect(added[0]!.text).toContain("- A coverage dashboard is shown.");
+		expect(added[0]!.description).toBeUndefined();
+		expect(texts).toContain(added[0]!.text);
+		expect((await prompt("Also add a legend to it")).added).toEqual([]);
+		await commands.get("jev")!({ sessionID, prompt: { text: "off" }, delivery: "queue" });
+		const after = (await prompt("Now rename it")).added.map(message => message.text).join("\n");
+		expect(after).toContain("no longer apply");
+		expect(after).not.toContain("A coverage dashboard is shown.");
 	});
 
 	test("a later model request ends the turn and triages the judged request once, in the background", async () => {
-		const { hook, call, calls } = await bridge();
-		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
-		await hook("session.context", { system: [], messages: [] });
+		const { prompt, step, call, calls } = await bridge();
+		await prompt("Implement a coverage dashboard");
 		expect(triageQuestions(calls)).toBe(0);
-		await hook("session.context", { system: [], messages: [] });
-		await hook("session.context", { system: [], messages: [] });
+		await step();
+		await step();
 		await settle();
 		expect(triageQuestions(calls)).toBe(1);
 		const manual = await call("jev_triage", { request: "Implement a coverage dashboard" });
@@ -313,47 +496,40 @@ describe("OpenCode bridge", () => {
 	});
 
 	test("a turn without tool calls is triaged at idle before the completion review", async () => {
-		const { hook, call, calls } = await bridge();
-		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
-		await hook("session.context", { system: [], messages: [] });
-		await hook("session.experimental.idle", { background: [] });
+		const { prompt, idle, call, calls } = await bridge();
+		await prompt("Implement a coverage dashboard");
+		await idle();
 		expect(triageQuestions(calls)).toBe(1);
 		const manual = await call("jev_triage", { request: "Implement a coverage dashboard" });
 		expect(manual.content).toContain("development task already registered");
 	});
 
-	test("a subagent session gets no Jev tools, no Jev guidance and no automatic triage", async () => {
-		const { hook, calls } = await bridge({ ses_child: "ses_1" });
-		const sessionID = "ses_child";
-		await hook("session.prompt", { sessionID, prompt: { text: "Implement a coverage dashboard" } });
-		const tools: Record<string, unknown> = {
-			jev_requirements: {},
-			jev_acceptance: {},
-			read: {},
-			shell: {},
-		};
-		const system: { text: string }[] = [];
-		await hook("session.context", { sessionID, system, messages: [], tools });
-		expect(Object.keys(tools).toSorted()).toEqual(["read", "shell"]);
-		expect(system).toEqual([]);
-		await hook("session.context", { sessionID, system: [], messages: [], tools: {} });
-		await hook("session.experimental.idle", { sessionID, background: [] });
+	test("a subagent session gets no Jev tools, guidance, feedback, reminder or automatic triage", async () => {
+		const { prompt, step, tool, idle, synthetic, calls } = await bridge({ ses_child: "ses_1" });
+		const child = "ses_child";
+		const first = await prompt("Research how to implement a coverage dashboard", child);
+		expect(Object.keys(first.tools)).toEqual(["read"]);
+		expect(first.system).toEqual([]);
+		expect(first.added).toEqual([]);
+		await tool("webfetch", { url: "https://example.com/docs" }, { content: "Docs" }, child);
+		const second = await step([], child);
+		expect(second.added).toEqual([]);
+		expect(second.system).toEqual([]);
+		await idle([], child);
 		await settle();
+		expect(synthetic).toEqual([]);
 		expect(triageQuestions(calls)).toBe(0);
 	});
 
 	test("a main session keeps its Jev tools", async () => {
-		const { hook } = await bridge();
-		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
-		const tools: Record<string, unknown> = { jev_requirements: {}, read: {} };
-		await hook("session.context", { system: [], messages: [], tools });
-		expect(Object.keys(tools).toSorted()).toEqual(["jev_requirements", "read"]);
+		const { prompt } = await bridge();
+		const { tools } = await prompt("Implement a coverage dashboard");
+		expect(Object.keys(tools)).toEqual(["jev_requirements", "jev_acceptance", "read"]);
 	});
 
 	test("a Jev result starts with its verdict line and drops the trailer lines", async () => {
-		const { hook, call } = await bridge();
-		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
-		await hook("session.context", { system: [], messages: [] });
+		const { prompt, call } = await bridge();
+		await prompt("Implement a coverage dashboard");
 		const result = await call("jev_requirements", {
 			items: [{ text: "A coverage dashboard is shown.", source: "coverage dashboard" }],
 		});
@@ -365,9 +541,8 @@ describe("OpenCode bridge", () => {
 	});
 
 	test("with the default options no sidebar event is sent", async () => {
-		const { hook, call, notices, host } = await bridge();
-		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
-		await hook("session.context", { system: [], messages: [] });
+		const { prompt, idle, call, notices, host } = await bridge();
+		await prompt("Implement a coverage dashboard");
 		await call("jev_requirements", {
 			items: [{ text: "A coverage dashboard is shown.", source: "coverage dashboard" }],
 		});
@@ -376,15 +551,14 @@ describe("OpenCode bridge", () => {
 			sessionId: "ses_1",
 			outcome: { ok: true, text: "ok", details: { approved: true } },
 		});
-		await hook("session.experimental.idle", { background: [] });
+		await idle();
 		await settle();
 		expect(results(notices)).toEqual([]);
 	});
 
 	test("with sidebar on, each check sends one short event and context reads send none", async () => {
-		const { hook, call, notices, sessionID } = await bridge({}, { sidebar: true });
-		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
-		await hook("session.context", { system: [], messages: [] });
+		const { prompt, call, notices, sessionID } = await bridge({}, { sidebar: true });
+		await prompt("Implement a coverage dashboard");
 		await call("jev_requirements", {
 			items: [{ text: "A coverage dashboard is shown.", source: "coverage dashboard" }],
 		});
@@ -408,10 +582,9 @@ describe("OpenCode bridge", () => {
 	});
 
 	test("with sidebar on, automatic triage and background checks are sent as automatic", async () => {
-		const { hook, host, notices, sessionID } = await bridge({}, { sidebar: true });
-		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
-		await hook("session.context", { system: [], messages: [] });
-		await hook("session.experimental.idle", { background: [] });
+		const { prompt, idle, host, notices, sessionID } = await bridge({}, { sidebar: true });
+		await prompt("Implement a coverage dashboard");
+		await idle();
 		host.appendEntry!("jev.diagnostic", {
 			subject: "Jev · edit src/dash.ts",
 			sessionId: sessionID,
@@ -434,9 +607,8 @@ describe("OpenCode bridge", () => {
 	};
 
 	test("/jev-sidebar on shows results for this session only, off stops them again", async () => {
-		const { hook, call, commands, notices, sessionID } = await bridge();
-		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
-		await hook("session.context", { system: [], messages: [] });
+		const { prompt, call, commands, notices, sessionID } = await bridge();
+		await prompt("Implement a coverage dashboard");
 		await commands.get("jev-sidebar")!({ sessionID, prompt: { text: "on" }, delivery: "queue" });
 		await Promise.resolve();
 		expect(sidebarEvents(notices)).toEqual([{ sessionID, visible: true }]);
@@ -457,9 +629,8 @@ describe("OpenCode bridge", () => {
 	});
 
 	test("/jev-sidebar off overrides the sidebar option for one session", async () => {
-		const { hook, call, commands, notices, sessionID } = await bridge({}, { sidebar: true });
-		await hook("session.prompt", { prompt: { text: "Implement a coverage dashboard" } });
-		await hook("session.context", { system: [], messages: [] });
+		const { prompt, call, commands, notices, sessionID } = await bridge({}, { sidebar: true });
+		await prompt("Implement a coverage dashboard");
 		await commands.get("jev-sidebar")!({ sessionID, prompt: { text: "off" }, delivery: "queue" });
 		await call("jev_requirements", requirementsCall);
 		await call("jev_requirements", requirementsCall, "ses_other");
@@ -467,7 +638,7 @@ describe("OpenCode bridge", () => {
 	});
 
 	test("/jev-sidebar without an argument reports the state, and a wrong one shows usage", async () => {
-		const { commands, notices, sessionID } = await bridge();
+		const { step, commands, notices, sessionID } = await bridge();
 		await commands.get("jev-sidebar")!({ sessionID, prompt: { text: "" }, delivery: "queue" });
 		await Promise.resolve();
 		expect(notices.at(-1)?.data).toMatchObject({
@@ -481,5 +652,286 @@ describe("OpenCode bridge", () => {
 			text: expect.stringContaining("Usage: /jev-sidebar on|off"),
 		});
 		expect(sidebarEvents(notices)).toEqual([]);
+		// They are about the display only, so the session history doesn't get them.
+		expect((await step()).added).toEqual([]);
+	});
+});
+
+describe("OpenCode bridge evidence", () => {
+	const passed = "12 tests passed";
+	const unobserved = "Acceptance is not checked while background effects are unobserved";
+	const patch = [
+		"*** Begin Patch",
+		"*** Update File: dash.ts",
+		"@@",
+		"-old",
+		"+new",
+		"*** Add File: legend.ts",
+		"+legend",
+		"*** End Patch",
+	].join("\n");
+
+	// OpenCode completes the call of a failed command. Only its metadata and a last line tell how it ended.
+	test.each([
+		["a non-zero exit code", { exit: 1 }, "Exit code: 1", "[exit code 1]"],
+		["a signal", { signal: "SIGKILL" }, "Exit code: 137 (SIGKILL)", "[exit code 137]"],
+		[
+			"a timeout",
+			{ timeout: true, signal: "SIGTERM" },
+			"Command timed out after 120 seconds.\nExit code: 143 (SIGTERM)",
+			"[exit code 143]",
+		],
+		["a lost process", { killed: true }, "The process stopped.", "The process stopped."],
+	])("a command that ended with %s is failed evidence", async (_name, metadata, notice, last) => {
+		const { approve, shell, evidence } = await bridge();
+		await approve();
+		const parts = ["1 test failed\n", notice].map(text => ({ type: "text", text }));
+		await shell("bun test", parts, metadata);
+		const [quote, ...rest] = await evidence();
+		expect(rest).toEqual([]);
+		expect(quote).toStartWith("Failed: bash bun test\n");
+		expect(quote).toContain("1 test failed");
+		expect(quote).toEndWith(last);
+	});
+
+	test("a command that succeeded stays a success, whatever it printed last", async () => {
+		const { approve, shell, evidence } = await bridge();
+		await approve();
+		await shell("cat ci.log", "Exit code: 1", { exit: 0 });
+		const [quote] = await evidence();
+		expect(quote).toStartWith("Succeeded: bash cat ci.log\n");
+		expect(quote).toEndWith("Exit code: 1");
+	});
+
+	const readOnly = { options: { codemode: { idempotent: true } } };
+	test.each([
+		["read", { path: "dash.ts" }, undefined],
+		["shell", { command: "git status" }, undefined],
+		["classify", { mode: "boolean" }, undefined],
+		["cd", { path: "src" }, undefined],
+		["github_get_issue", { number: 1 }, undefined],
+		["linear_issue", { id: "A-1" }, readOnly],
+	])("%s after the tests leaves them valid", async (name, input, info) => {
+		const { approve, shell, tool, evidence } = await bridge();
+		await approve();
+		await shell("bun test", passed, { exit: 0 });
+		await tool(name, input, { info });
+		expect((await evidence())[0]).toEndWith(passed);
+	});
+
+	test.each([
+		["edit", { path: "dash.ts", oldString: "a", newString: "b" }, undefined],
+		["shell", { command: "bun run build" }, undefined],
+		["github_create_issue", { title: "Bug" }, undefined],
+		["linear_issue", { id: "A-1" }, undefined],
+		["linear_update_issue", { id: "A-1" }, readOnly],
+	])("%s after the tests makes them stale", async (name, input, info) => {
+		const { approve, shell, tool, evidence } = await bridge();
+		await approve();
+		await shell("bun test", passed, { exit: 0 });
+		await tool(name, input, { info });
+		expect((await evidence()).join("\n")).not.toContain(passed);
+	});
+
+	test("a patch is code evidence until one of its files changes again", async () => {
+		const { approve, tool, evidence } = await bridge();
+		await approve();
+		await tool("patch", { patchText: patch });
+		const [quote] = await evidence();
+		expect(quote).toStartWith("Succeeded: edit ");
+		expect(quote).toContain("legend.ts");
+		expect(quote).toContain("+new");
+		await tool("write", { path: "other.ts", content: "other" });
+		expect(await evidence()).toHaveLength(2);
+		await tool("write", { path: "legend.ts", content: "changed" });
+		expect((await evidence()).join("\n")).not.toContain("+new");
+	});
+
+	test("a command OpenCode moved to the background holds acceptance until its result is in", async () => {
+		const { approve, background, end, acceptance, evidence } = await bridge();
+		await approve();
+		await background("bun test", "sh_1");
+		expect(await acceptance()).toContain(unobserved);
+		await end("sh_1", "bun test", `1 test failed\n\nExit code: 1`, { exit: 1 });
+		const [quote, ...rest] = await evidence();
+		expect(rest).toEqual([]);
+		expect(quote).toStartWith("Failed: bash bun test\n");
+		expect(quote).toContain("1 test failed\n\n[exit code 1]");
+		expect(quote).not.toContain("background-result");
+	});
+
+	test("truncated background output is marked incomplete", async () => {
+		const { approve, background, end, evidence } = await bridge();
+		await approve();
+		await background("bun test", "sh_1");
+		await end("sh_1", "bun test", passed, { exit: 0, truncated: true });
+		expect((await evidence())[0]).toEndWith(`${passed}\n[host output incomplete]`);
+	});
+
+	test("a cancelled background command no longer holds acceptance", async () => {
+		const { approve, background, cancel, shell, acceptance, evidence } = await bridge();
+		await approve();
+		await background("bun test", "sh_1");
+		await cancel("sh_1");
+		await shell("bun test tests/dash.test.ts", passed, { exit: 0 });
+		expect(await acceptance()).not.toContain(unobserved);
+		expect((await evidence()).at(-1)).toEndWith(passed);
+	});
+
+	test("a command the agent sends to the background is evidence once it ended, not before", async () => {
+		const { approve, shell, background, end, evidence } = await bridge();
+		await approve();
+		await shell("bun test", passed, { exit: 0 });
+		await background("bun run build", "sh_1", { background: true });
+		// It may change files as long as it runs, and nothing is known about it yet.
+		expect(await evidence()).toEqual([]);
+		await end("sh_1", "bun run build", "built in 2 s", { exit: 0 });
+		const [quote, ...rest] = await evidence();
+		expect(rest).toEqual([]);
+		expect(quote).toStartWith("Succeeded: bash bun run build\n");
+		expect(quote).toEndWith("built in 2 s");
+	});
+
+	test("a running dev server holds nothing, and stopping it leaves later evidence valid", async () => {
+		const { approve, shell, background, end, cancel, evidence } = await bridge();
+		await approve();
+		await background("bun run dev", "sh_1", { background: true });
+		await background("bun run docs", "sh_2", { persistent: true });
+		await shell("curl localhost:3000", "<h1>Coverage</h1>", { exit: 0 });
+		expect(await evidence()).toHaveLength(1);
+		await cancel("sh_1");
+		await end("sh_2", "bun run docs", "Exit code: 143 (SIGTERM)", { signal: "SIGTERM" });
+		const quotes = await evidence();
+		expect(quotes).toHaveLength(1);
+		expect(quotes[0]).toEndWith("<h1>Coverage</h1>");
+	});
+
+	test("a background command that ends before its call returns is read from the history", async () => {
+		const { approve, background, end, record, step, evidence, sessionID } = await bridge();
+		await approve();
+		await end("sh_1", "bun test", passed, { exit: 0 });
+		await background("bun test", "sh_1");
+		record(ended("sh_1", "bun test", passed, { exit: 0 }), sessionID);
+		await step();
+		expect((await evidence())[0]).toEndWith(passed);
+	});
+
+	test("the completion review waits for the session's own background work", async () => {
+		const { approve, tool, background, end, idle, reviews, sessionID } = await bridge();
+		await approve();
+		await tool("write", { path: "dash.ts", content: "export {}" });
+		await background("bun test", "sh_1");
+		await idle([{ kind: "shell", sessionID, shellID: "sh_1", command: "bun test" }]);
+		await settle();
+		expect(reviews()).toEqual([]);
+		await end("sh_1", "bun test", passed, { exit: 0 });
+		await idle([{ kind: "subagent", sessionID, childSessionID: "ses_2", agent: "general" }]);
+		await settle();
+		expect(reviews()).toEqual([]);
+		await idle();
+		await settle();
+		expect(reviews()).toHaveLength(1);
+		expect(reviews()[0]!.at(-1)).toEndWith(passed);
+	});
+
+	test("the completion review doesn't wait for a dev server or for work a subagent left running", async () => {
+		const { approve, tool, background, idle, reviews, sessionID } = await bridge();
+		await approve();
+		await background("bun run dev", "sh_1", { background: true });
+		await tool("write", { path: "dash.ts", content: "export {}" });
+		await idle([
+			{ kind: "shell", sessionID, shellID: "sh_1", command: "bun run dev" },
+			{ kind: "subagent", sessionID: "ses_2", childSessionID: "ses_3", agent: "general" },
+		]);
+		await settle();
+		expect(reviews()).toHaveLength(1);
+	});
+
+	test("a subagent's edits make its parents' evidence stale; its reads and its start don't", async () => {
+		const { approve, tool, shell, evidence } = await bridge({ ses_2: "ses_1", ses_3: "ses_2" });
+		await approve();
+		await shell("bun test", passed, { exit: 0 });
+		await tool("subagent", { agent: "general", prompt: "Fix it" }, { content: "Working" });
+		for (const id of ["ses_2", "ses_3"]) {
+			await tool("subagent", { agent: "general", prompt: "Fix it" }, {}, id);
+			await tool("read", { path: "dash.ts" }, {}, id);
+			await shell("git status", "clean", { exit: 0 }, id);
+			expect(await evidence()).toHaveLength(1);
+			await tool("edit", { path: "dash.ts", oldString: "a", newString: id }, {}, id);
+			// The parent didn't make the edit, so it isn't the parent's evidence either.
+			expect(await evidence()).toEqual([]);
+			await shell("bun test", passed, { exit: 0 });
+		}
+	});
+
+	test("a subagent's background command can change files until it ends", async () => {
+		const { approve, shell, background, end, evidence } = await bridge({ ses_2: "ses_1" });
+		await approve();
+		await background("bun run codegen", "sh_1", {}, "ses_2");
+		await shell("bun test", passed, { exit: 0 });
+		expect(await evidence()).toHaveLength(1);
+		await end("sh_1", "bun run codegen", "written", { exit: 0 });
+		expect(await evidence()).toEqual([]);
+	});
+
+	test("a revert drops the evidence and sends the approved list again", async () => {
+		const { approve, step, prompt, tool, shell, publish, evidence } = await bridge();
+		await approve();
+		const [list] = (await step()).added;
+		await tool("write", { path: "dash.ts", content: "export {}" });
+		await shell("bun test", passed, { exit: 0 });
+		expect(await evidence()).toHaveLength(2);
+		await publish("session.revert.committed", { to: "msg_1" });
+		expect(await evidence()).toEqual([]);
+		expect((await prompt("Continue")).added[0]).toEqual(list!);
+	});
+
+	test("a compaction sends the approved list again, once", async () => {
+		const { approve, step, publish } = await bridge();
+		await approve();
+		const { added } = await step();
+		expect(added).toHaveLength(1);
+		expect((await step()).added).toEqual([]);
+		await publish("session.compaction.ended");
+		expect((await step()).added).toEqual(added);
+		expect((await step()).added).toEqual([]);
+	});
+
+	test("the model gets an automatic review once, and its own results never again", async () => {
+		const { approve, step, shell, idle, evidence, holdJudge } = await bridge();
+		await approve();
+		await step();
+		await shell("bun test", passed, { exit: 0 });
+		const answer = holdJudge();
+		await idle();
+		// The review still runs, so there is nothing to say yet.
+		expect((await step()).added).toEqual([]);
+		answer();
+		await settle();
+		const { added } = await step();
+		expect(added).toHaveLength(1);
+		expect(added[0]).toMatchObject({ metadata: { jevstice: "feedback", type: "jev.feedback" } });
+		expect(added[0]!.text).toMatch(/^<system-update>\nOutcome: [\s\S]*\n<\/system-update>$/u);
+		expect((await step()).added).toEqual([]);
+		await shell("bun test tests/dash.test.ts", passed, { exit: 0 });
+		expect((await evidence())[0]).toContain("tests/dash.test.ts");
+		expect((await step()).added).toEqual([]);
+	});
+
+	test("after /jev off and on, a review with an ID from before still reaches the model", async () => {
+		const { approve, step, shell, idle, acceptance, commands, sessionID } = await bridge();
+		await approve();
+		await shell("bun test", passed, { exit: 0 });
+		expect(await acceptance()).toContain("result-2");
+		for (const text of ["off", "on"])
+			await commands.get("jev")!({ sessionID, prompt: { text }, delivery: "queue" });
+		await approve();
+		await step();
+		await shell("bun test", passed, { exit: 0 });
+		await idle();
+		await settle();
+		const { added } = await step();
+		expect(added).toHaveLength(1);
+		expect(added[0]!.text).toContain("Jev result: result-2\n");
 	});
 });

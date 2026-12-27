@@ -4,6 +4,7 @@ import {
 	isNonMutatingCommand,
 	isPublishingCommand,
 	isReadOnlyCommand,
+	namesChange,
 	targetOutsidePlan,
 	type GateVerdict,
 } from "../src/gates.js";
@@ -113,6 +114,38 @@ describe("T3 - what counts as a consequential change", () => {
 		expect(
 			isConsequentialMutation("mcp__google_sheets_get_sheet_data", { spreadsheetId: "s" }),
 		).toBe(false);
+	});
+
+	test("an unlisted tool whose name only says it reads is not a change", () => {
+		for (const name of [
+			"github_get_issue",
+			"github_list_commits",
+			"github_search_pull_requests",
+			"linear_getIssue",
+			"context7_query-docs",
+			"opencode_worktree_list",
+			"opencode_models",
+		])
+			expect([name, isConsequentialMutation(name, {})]).toEqual([name, false]);
+		for (const name of [
+			"github_create_issue",
+			"search_and_replace",
+			"read_and_writeFile",
+			"mark_as_read",
+			"git_pull",
+			// No verb at all, or one that is only part of a word.
+			"browser_snapshot",
+			"budget",
+			"reader",
+		])
+			expect([name, isConsequentialMutation(name, {})]).toEqual([name, true]);
+	});
+
+	test("namesChange tells a name that says it changes something from one that says nothing", () => {
+		expect(namesChange("docs_updatePage")).toBe(true);
+		expect(namesChange("fs-write-file")).toBe(true);
+		expect(namesChange("browser_snapshot")).toBe(false);
+		expect(namesChange("github_get_issue")).toBe(false);
 	});
 
 	test("FR-31: the parallel wrapper is judged by the calls it carries", () => {

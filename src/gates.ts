@@ -30,7 +30,8 @@ const MUTATING_TOOLS: Record<string, true> = {
 /**
  * Tools that only report state, consult the judge or reach coordination: they are never held and
  * never move the revision. Every tool outside this set and outside `MUTATING_TOOLS` is treated as
- * consequential, so a tool this extension does not know cannot escape the gate.
+ * consequential unless its name says it only reads (`READ_VERBS`), so a tool this extension does not
+ * know cannot escape the gate.
  */
 const READ_ONLY_TOOLS: Record<string, true> = {
 	read: true,
@@ -62,10 +63,35 @@ const READ_ONLY_TOOLS: Record<string, true> = {
 	todowrite: true,
 	todoread: true,
 	list: true,
+	// OpenCode tools that classify text, list models, stop background work or change the working directory.
+	classify: true,
+	opencode_models: true,
+	cancel: true,
+	cd: true,
 	mcp__google_sheets_get_sheet_data: true,
 	mcp__google_sheets_list_sheets: true,
 	mcp__google_sheets_list_spreadsheets: true,
 };
+
+/**
+ * The verbs an unlisted tool's name is read by, such as an MCP tool `github_get_issue`. A name that says
+ * it reads and nothing else is a read. Words that are as often a noun after a read verb (`get_commit`,
+ * `get_release`, `search_pull_requests`) are left out of the change verbs.
+ */
+const READ_VERBS =
+	/\b(?:count|describe|fetch|find|get|inspect|list|lookup|query|read|search|show|view)\b/u;
+const CHANGE_VERBS =
+	/\b(?:add|append|apply|assign|cancel|checkout|clean|clear|clone|close|convert|copy|create|delete|disable|download|drop|edit|enable|exec|execute|fill|fix|format|generate|init|insert|install|kill|make|mark|migrate|modify|move|overwrite|patch|publish|pull(?! requests?\b)|push|put|rebuild|refactor|register|remove|rename|replace|reset|restore|revert|rewrite|run|save|scaffold|send|set|start|stop|submit|sync|toggle|transform|truncate|uninstall|update|upgrade|upload|upsert|write)\b/u;
+
+/** A tool name as separate lowercase words: `docs_getPage-list` is `docs get page list`. */
+const nameWords = (toolName: string): string =>
+	toolName
+		.replace(/([a-z\d])([A-Z])/gu, "$1 $2")
+		.replace(/[^A-Za-z\d]+/gu, " ")
+		.toLowerCase();
+
+/** Whether the tool's own name says it changes something. */
+export const namesChange = (toolName: string): boolean => CHANGE_VERBS.test(nameWords(toolName));
 
 /** The host's multi-call wrapper: its own name carries no meaning, only the calls it carries do. */
 const BATCH_TOOL_NAMES: Record<string, true> = {
@@ -754,8 +780,8 @@ export function isConsequentialMutation(toolName: string, input: unknown): boole
 	if (MUTATING_TOOLS[toolName] !== true) {
 		if (READ_ONLY_TOOLS[toolName] === true) return false;
 		if (toolName === "lsp") return lspMutates(asRecord(input));
-		// An unknown tool can be anything, so it is treated as a change until it is known to read.
-		return true;
+		// An unknown tool can be anything, so it is treated as a change unless its name says it only reads.
+		return namesChange(toolName) || !READ_VERBS.test(nameWords(toolName));
 	}
 	const record = asRecord(input);
 	// A shell command is judged by its own text: one that only reports state or publishes commits

@@ -6,21 +6,33 @@
  * `session_stop` and the session lifecycle. This module implements that surface on top of the
  * OpenCode plugin context, so the controller and its tests stay host-neutral:
  *
- * | OMP event            | OpenCode V2                                                   |
- * | -------------------- | ------------------------------------------------------------- |
- * | `input`              | `session.hook("prompt")`                                      |
- * | `before_agent_start` | first `session.hook("context")` after an admitted prompt      |
- * | `turn_end`           | every later `session.hook("context")` (not awaited), and      |
- * |                      | `session.hook("experimental.idle")` before `session_stop`     |
- * | `context`            | every `session.hook("context")`; additions go to `system`     |
- * | `tool_call`          | `tool.hook("execute.before")`                                 |
- * | `tool_result`        | `tool.hook("execute.after")`                                  |
- * | `session_stop`       | `session.hook("experimental.idle")`                           |
- * | `session_shutdown`   | `session.deleted` event                                       |
+ * | OMP event            | OpenCode V2                                                 |
+ * | -------------------- | ----------------------------------------------------------- |
+ * | `input`              | `session.hook("prompt")`                                    |
+ * | `before_agent_start` | first `session.hook("experimental.step")` after a prompt    |
+ * | `turn_end`           | every later step (not awaited), and                         |
+ * |                      | `session.hook("experimental.idle")` before `session_stop`   |
+ * | `context`            | every step; additions become messages, each sent once       |
+ * | `tool_call`          | `tool.hook("execute.before")`                               |
+ * | `tool_result`        | `tool.hook("execute.after")`                                |
+ * | `session_stop`       | `session.hook("experimental.idle")`                         |
+ * | `session_shutdown`   | `session.deleted` event                                     |
+ *
+ * Two more events exist only here: `workspace_change` (a subagent, or a command that starts running in
+ * the background, may change files) and `session_revert` (`session.revert.committed`).
+ *
+ * A command in the background has no result yet when its call returns. OpenCode reports the end in a
+ * message, read from the `session.inbox.enqueued` event. One the agent sent there itself then becomes
+ * its `tool_result`; one OpenCode moved there after a timeout settles as an OMP background job.
+ *
+ * Model requests: `context`, `compaction` and `generate` all get the same constant text at the end of
+ * `system`, so the prompt prefix stays cacheable. Everything that changes goes into the history as a
+ * message, from the step hook. That hook never wakes a session, so a notice for the owner costs no
+ * model request.
  *
  * OpenCode tool names and arguments are translated to the vocabulary the classifiers in `gates.ts`
- * read (`shell` -> `bash`, `webfetch` -> `read` of a URL, `subagent` -> `task`). Jev never blocks
- * a call: the hooks only observe.
+ * read (`shell` -> `bash`, `patch` -> `edit`, `webfetch` -> `read` of a URL, `subagent` -> `task`).
+ * Jev never blocks a call: the hooks only observe.
  *
  * A session with a `parentID` is a subagent: the host context reports `agent.kind = "sub"`, the
  * `jev_*` tools are removed from its requests and it receives no Jev guidance.
@@ -28,6 +40,7 @@
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Plugin } from "@opencode/plugin";
 import type { PiApi, PiToolDefinition, SchemaBuilder } from "./controller.js";
+import { isConsequentialMutation, namesChange } from "./gates.js";
 import { displayName, verdictLine, verdictSummary, type VerdictSummary } from "./presentation.js";
 import {
 	CHECK_COUNTS,
@@ -46,6 +59,53 @@ type Command = { description: string; handler: (args: string, ctx: unknown) => v
 
 /** Metadata that marks a Jevstice message as owner-facing; the bridge keeps it out of model requests. */
 const OWNER_ONLY = "owner-only";
+
+/** A message the step hook adds to the history. OpenCode hides it from transcripts without a `description`. */
+interface StepMessage {
+	text: string;
+	description?: string;
+	metadata: Record<string, unknown>;
+}
+
+/** What the `context`, `compaction` and `generate` hooks have in common. */
+interface ModelRequest {
+	readonly sessionID: string;
+	system: { type: "text"; text: string }[];
+	messages: RequestMessage[];
+	tools: Record<string, unknown>;
+}
+interface RequestMessage {
+	readonly content: unknown;
+	readonly metadata?: Record<string, unknown>;
+}
+
+/** A tool call in the controller's vocabulary. */
+interface Call {
+	tool: string;
+	input: Record<string, unknown>;
+}
+
+/** A shell command running in the background, by OpenCode's shell ID. */
+interface BackgroundCommand {
+	sessionID: string;
+	callID: string;
+	call: Call;
+	/** OpenCode moved it there after a timeout, so the agent still expects its result. */
+	awaited: boolean;
+}
+
+/** What the model already has from Jevstice in its history. A compaction or a revert drops it. */
+interface Sent {
+	/** Feedback messages, and the result IDs the model got from its own Jev calls. */
+	feedback: Set<string>;
+	checklist?: string;
+}
+
+/** A message for the model, in the tags OpenCode uses for its own reminders, so it doesn't read as the owner's. */
+const modelMessage = (text: string, type: string): StepMessage => ({
+	text: `<system-update>\n${text}\n</system-update>`,
+	metadata: { jevstice: "feedback", type },
+});
 
 export interface BridgeOptions {
 	/** Expose the Jev tools in Code Mode (`tools.jev.*`) instead of as direct tools. */
@@ -111,6 +171,39 @@ const contentText = (content: unknown): string => {
 		.join("\n");
 };
 
+/** The files an OpenCode patch adds, updates, deletes or moves to. */
+const patchPaths = (patch: string): string[] =>
+	Array.from(
+		patch.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gmu),
+		match => match[1]!.trim(),
+	);
+
+/** OpenCode returns a failed command as a completed call; only the metadata tells how it ended. */
+const commandFailed = (metadata: Record<string, unknown>): boolean =>
+	(typeof metadata["exit"] === "number" && metadata["exit"] !== 0) ||
+	typeof metadata["signal"] === "string" ||
+	metadata["timeout"] === true ||
+	metadata["killed"] === true;
+
+/** The controller reads a failed command's exit status as `[exit code N]`. */
+const commandText = (text: string, metadata: Record<string, unknown>): string =>
+	commandFailed(metadata)
+		? text.replace(/(^|\n)Exit code: (\d+)(?: \(\w+\))?$/u, "$1[exit code $2]")
+		: text;
+
+/** The output in the `<background-result ...>` notice of a finished command. */
+const noticeOutput = (text: string, command: unknown): string => {
+	const opening = `command="${String(command)}">\n`;
+	const start = text.indexOf(opening);
+	return text
+		.slice(start === -1 ? 0 : start + opening.length)
+		.replace(/\n<\/background-result>$/u, "");
+};
+
+/** A command the agent itself sends to the background, such as a dev server. It may never end. */
+const isDetached = ({ tool, input }: Call): boolean =>
+	tool === "bash" && (input["background"] === true || input["persistent"] === true);
+
 const log = (...args: unknown[]): void => console.warn("jevstice:", ...args);
 
 export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCodeHost {
@@ -121,12 +214,16 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 	const handlers = new Map<string, Handler[]>();
 	const tools: PiToolDefinition[] = [];
 	const commands = new Map<string, Command>();
-	const seen = new Set<string>();
+	/** Known sessions, each with its one lookup. */
+	const seen = new Map<string, Promise<void>>();
 	const busy = new Set<string>();
 	const pendingPrompt = new Map<string, string>();
-	const injected = new Map<string, string[]>();
-	/** Sessions that have a parent session; looked up once per session. */
-	const subagents = new Set<string>();
+	/** The parent of every known subagent session. */
+	const parents = new Map<string, string>();
+	/** Owner notices waiting for the next model step. */
+	const notices = new Map<string, StepMessage[]>();
+	const sent = new Map<string, Sent>();
+	const background = new Map<string, BackgroundCommand>();
 
 	/** Emits a live notice to the TUI part; set once `activate` registers the RPC. */
 	let emitNotice: ((notice: Notice) => Promise<void>) | undefined;
@@ -158,23 +255,40 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 		}).catch(error => log("could not emit a result", error));
 	};
 
-	/**
-	 * Owner-facing notice: removed from every model request, starts no turn. The synthetic message
-	 * keeps it in the session history but waits in the inbox until the next wake, so the TUI part
-	 * also gets it as a live event and shows it at once.
-	 */
-	const notifyOwner = (sessionID: string, text: string, type: string): void => {
-		void ctx.session
-			.synthetic({ sessionID, text, metadata: { jevstice: OWNER_ONLY, type }, resume: false })
-			.catch(error => log("could not deliver a session message", error));
+	/** Shows a notice in the TUI at once. */
+	const showNotice = (sessionID: string, text: string, type: string): void => {
 		void emitNotice?.({ sessionID, type, text }).catch(error =>
 			log("could not emit a notice", error),
 		);
 	};
 
+	/**
+	 * Owner-facing notice: shown in the TUI at once and kept in the session history from the next model
+	 * step on. The step hook records it without waking the session, unlike a synthetic message, which
+	 * would make OpenCode send a request that ends with the previous answer. The message is removed from
+	 * every model request; its text is only the label, because a compaction copies recent texts. The
+	 * metadata has the full text.
+	 */
+	const notifyOwner = (
+		sessionID: string,
+		text: string,
+		type: string,
+		label = text.split("\n", 1)[0]!.slice(0, 160),
+	): void => {
+		showNotice(sessionID, text, type);
+		notices.set(sessionID, [
+			...(notices.get(sessionID) ?? []),
+			{
+				text: label,
+				description: label,
+				metadata: { jevstice: OWNER_ONLY, type, fullText: text },
+			},
+		]);
+	};
+
 	/** The per-call host context the controller reads (`sessionManager`, `ui`, `isIdle`). */
 	const hostCtx = (sessionID: string): unknown => ({
-		agent: { kind: subagents.has(sessionID) ? "sub" : "main" },
+		agent: { kind: parents.has(sessionID) ? "sub" : "main" },
 		sessionManager: { getSessionId: () => sessionID, getArtifactsDir: () => artifactsDir },
 		ui: {
 			notify: (text: string, level?: string) => {
@@ -197,14 +311,11 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 		return results;
 	};
 
-	/** OMP had an explicit session start; OpenCode sessions are first seen at a prompt or tool call. */
-	const ensureSession = async (sessionID: string): Promise<void> => {
-		if (seen.has(sessionID)) return;
-		seen.add(sessionID);
+	const startSession = async (sessionID: string): Promise<void> => {
 		try {
 			const info = asRecord(await ctx.session.get({ sessionID }));
 			if (typeof info?.["parentID"] === "string" && info["parentID"].length > 0)
-				subagents.add(sessionID);
+				parents.set(sessionID, info["parentID"]);
 		} catch (error) {
 			// Unknown parentage keeps the main-session behavior.
 			log("could not read session info", error);
@@ -212,13 +323,29 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 		await emit("session_start", {}, sessionID);
 	};
 
+	/** OMP had an explicit session start; OpenCode sessions are first seen at a prompt or tool call. */
+	const ensureSession = (sessionID: string): Promise<void> => {
+		const known = seen.get(sessionID) ?? startSession(sessionID);
+		seen.set(sessionID, known);
+		return known;
+	};
+
 	const forget = (sessionID: string): void => {
 		seen.delete(sessionID);
 		busy.delete(sessionID);
 		pendingPrompt.delete(sessionID);
-		injected.delete(sessionID);
-		subagents.delete(sessionID);
+		parents.delete(sessionID);
+		notices.delete(sessionID);
+		sent.delete(sessionID);
 		sidebarChoice.delete(sessionID);
+		for (const [shellID, command] of background)
+			if (command.sessionID === sessionID) background.delete(shellID);
+	};
+
+	const sentTo = (sessionID: string): Sent => {
+		const known = sent.get(sessionID) ?? { feedback: new Set<string>() };
+		sent.set(sessionID, known);
+		return known;
 	};
 
 	/** `/jev-sidebar on|off`: show or hide Jev results in this session's sidebar; no argument reports the state. */
@@ -231,14 +358,14 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 				log("could not update the sidebar", error),
 			);
 		} else if (choice.length > 0) {
-			notifyOwner(
+			showNotice(
 				sessionID,
 				`Usage: /jev-sidebar on|off. The Jev sidebar is ${sidebarOn(sessionID) ? "on" : "off"} for this session.`,
 				"jev.sidebar",
 			);
 			return;
 		}
-		notifyOwner(
+		showNotice(
 			sessionID,
 			`The Jev sidebar is ${sidebarOn(sessionID) ? "on" : "off"} for this session. It is display only and uses no model tokens.`,
 			"jev.sidebar",
@@ -257,10 +384,7 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 	};
 
 	/** Translate one OpenCode tool call into the controller's tool vocabulary, or skip it. */
-	const translate = (
-		tool: string,
-		input: unknown,
-	): { tool: string; input: unknown } | undefined => {
+	const translate = (tool: string, input: unknown, info: unknown): Call | undefined => {
 		// Jev's own tools are diagnostics, not workspace effects. Code Mode's `execute` is a container:
 		// the tools it calls run their own hooks.
 		if (tool.startsWith("jev_") || tool === "execute") return undefined;
@@ -270,10 +394,183 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 		if (tool === "webfetch") return { tool: "read", input: { path: args["url"] } };
 		if (tool === "websearch") return { tool: "web_search", input: args };
 		if (tool === "subagent") return { tool: "task", input: args };
+		if (tool === "patch" && typeof args["patchText"] === "string") {
+			const patch = args["patchText"];
+			return {
+				tool: "edit",
+				input: { paths: patchPaths(patch).map(artifactTarget), input: patch },
+			};
+		}
 		const path = args["path"] ?? args["filePath"];
-		if (typeof path === "string" && path.length > 0)
-			return { tool, input: { ...args, path: artifactTarget(path) } };
-		return { tool, input: args };
+		const call: Call =
+			typeof path === "string" && path.length > 0
+				? { tool, input: { ...args, path: artifactTarget(path) } }
+				: { tool, input: args };
+		// OpenCode marks a tool that is safe to repeat. That covers every MCP tool that declares itself
+		// read-only, and some writes, so the tool's name must not say it changes something.
+		const codemode = asRecord(asRecord(asRecord(info)?.["options"])?.["codemode"]);
+		if (
+			codemode?.["idempotent"] === true &&
+			!namesChange(tool) &&
+			isConsequentialMutation(tool, call.input)
+		)
+			return undefined;
+		return call;
+	};
+
+	/**
+	 * A subagent works in the same directory, so its changes make its parents' evidence stale. Starting
+	 * another subagent changes nothing by itself: that one reports its own changes.
+	 */
+	const reportChange = async (sessionID: string, call: Call): Promise<void> => {
+		if (call.tool === "task") return;
+		for (let id = parents.get(sessionID); id !== undefined; id = parents.get(id)) {
+			await ensureSession(id);
+			await emit("workspace_change", { toolName: call.tool, input: call.input }, id);
+		}
+	};
+
+	/** Record how a background command ended, as evidence of the session that ran it. */
+	const finishCommand = async (
+		shellID: string,
+		status: "completed" | "failed" | "cancelled",
+		text: string,
+		truncated = false,
+	): Promise<void> => {
+		const command = background.get(shellID);
+		if (command === undefined) return;
+		background.delete(shellID);
+		const { sessionID, callID, call, awaited } = command;
+		if (awaited) {
+			const resultText = truncated ? `${text}\n[host output incomplete]` : text;
+			const job = { jobId: shellID, type: call.tool, status, resultText };
+			await emit(
+				"context",
+				{
+					messages: [
+						{
+							role: "custom",
+							customType: "async-result",
+							details: { jobs: [job] },
+							timestamp: Date.now(),
+						},
+					],
+				},
+				sessionID,
+			);
+		} else {
+			// Stopping a dev server says nothing about the work.
+			if (status === "cancelled") return;
+			await emit(
+				"tool_result",
+				{
+					toolCallId: callID,
+					toolName: call.tool,
+					input: call.input,
+					content: [{ type: "text", text }],
+					isError: status === "failed",
+					details: truncated ? { meta: { limits: { truncated } } } : {},
+				},
+				sessionID,
+			);
+		}
+		await reportChange(sessionID, call);
+	};
+
+	/** Reads OpenCode's message that a background command ended. Other messages change nothing. */
+	const readNotice = async (
+		text: string,
+		metadata: Readonly<Record<string, unknown>> | undefined,
+	): Promise<void> => {
+		const shellID = metadata?.["shellID"];
+		if (metadata?.["source"] !== "shell" || typeof shellID !== "string") return;
+		const command = background.get(shellID);
+		if (command === undefined) return;
+		const exit = metadata["exit"];
+		const stopped =
+			metadata["state"] === "cancelled" ||
+			metadata["killed"] === true ||
+			typeof metadata["signal"] === "string" ||
+			(typeof exit === "number" && exit > 128);
+		await finishCommand(
+			shellID,
+			stopped
+				? "cancelled"
+				: metadata["state"] === "error" || commandFailed(metadata)
+					? "failed"
+					: "completed",
+			commandText(noticeOutput(text, command.call.input["command"]), metadata),
+			metadata["truncated"] === true,
+		);
+	};
+
+	/** The controller's prompt texts: the constant guidance, then the approved obligations. None while Jev is off. */
+	const policyFor = async (sessionID: string, prompt?: string): Promise<string[]> => {
+		const [result] = await emit(
+			"before_agent_start",
+			{ reason: prompt === undefined ? "revive" : "prompt", prompt, systemPrompt: [] },
+			sessionID,
+		);
+		const texts = asRecord(result)?.["systemPrompt"];
+		return Array.isArray(texts)
+			? texts.filter((entry): entry is string => typeof entry === "string")
+			: [];
+	};
+
+	/** The approved obligations, sent when they change. */
+	const checklistUpdate = (sessionID: string, checklist: string | undefined): StepMessage[] => {
+		const known = sentTo(sessionID);
+		const previous = known.checklist;
+		if (checklist === previous) return [];
+		known.checklist = checklist;
+		const text =
+			checklist === undefined
+				? "The approved Jev obligations and plan steps listed earlier no longer apply."
+				: previous === undefined
+					? checklist
+					: `This replaces the approved list from earlier.\n\n${checklist}`;
+		return [modelMessage(text, "jev.checklist")];
+	};
+
+	/** The controller's feedback for the model, each message once: later requests find it in the history. */
+	const newFeedback = async (sessionID: string): Promise<StepMessage[]> => {
+		const [result] = await emit("context", { messages: [] }, sessionID);
+		const known = sentTo(sessionID).feedback;
+		const messages = asRecord(result)?.["messages"];
+		return (Array.isArray(messages) ? messages : []).flatMap((value: unknown) => {
+			const message = asRecord(value);
+			const text = message?.["content"];
+			const type = message?.["customType"];
+			if (typeof text !== "string" || typeof type !== "string") return [];
+			const details = asRecord(message?.["details"]);
+			const resultId = details?.["resultId"];
+			// The model saw its own check's result already, and a pending one says nothing yet.
+			if (details?.["status"] === "pending") return [];
+			if (typeof resultId === "string" && known.has(resultId)) return [];
+			const key = `${type}\n${String(message?.["timestamp"])}\n${text}`;
+			if (known.has(key)) return [];
+			known.add(key);
+			return [modelMessage(text, type)];
+		});
+	};
+
+	/** Give one model request the constant guidance, and take out what the model must not see. */
+	const shapeRequest = async (event: ModelRequest): Promise<void> => {
+		const { sessionID, messages } = event;
+		await ensureSession(sessionID);
+		if (parents.has(sessionID)) {
+			// A subagent carries none of the diagnostic schemas.
+			for (const name of Object.keys(event.tools))
+				if (name.startsWith("jev_")) delete event.tools[name];
+		} else {
+			const [guidance] = await policyFor(sessionID);
+			if (guidance !== undefined) event.system.push({ type: "text", text: guidance });
+		}
+		// Owner-only notices (status, mode) never reach the model.
+		for (let index = messages.length - 1; index >= 0; index -= 1)
+			if (messages[index]?.metadata?.["jevstice"] === OWNER_ONLY) messages.splice(index, 1);
+		// The event brings a notice sooner, but a command can end before its call has even returned.
+		for (const { content, metadata } of messages) await readNotice(contentText(content), metadata);
 	};
 
 	const api: OpenCodeHost = {
@@ -313,10 +610,12 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 			const sessionID = record?.["sessionId"];
 			const text = record?.["content"];
 			if (typeof sessionID !== "string" || typeof text !== "string") return;
+			const summary = asRecord(record?.["details"])?.["summary"];
 			notifyOwner(
 				sessionID,
 				text,
 				typeof record?.["customType"] === "string" ? record["customType"] : "jev",
+				typeof summary === "string" ? summary : undefined,
 			);
 		},
 		async activate() {
@@ -350,6 +649,8 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 								);
 								const details = asRecord(result?.["details"]) ?? {};
 								const text = contentText(result?.["content"]);
+								if (typeof details["resultId"] === "string")
+									sentTo(context.sessionID).feedback.add(details["resultId"]);
 								// OpenCode draws no custom tool row, so the verdict leads the result text.
 								const summary = verdictSummary(
 									displayName(tool.label),
@@ -385,8 +686,9 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 							description: command.description,
 							execute: async ({ sessionID, prompt }) => {
 								await ensureSession(sessionID);
-								// A mode switch replaces the injected workflow at the next prompt.
-								if (name === "jev") injected.delete(sessionID);
+								// A mode switch restarts the result IDs, so an old one must not hide a new result.
+								if (name === "jev" && prompt.text.trim().length > 0)
+									sentTo(sessionID).feedback.clear();
 								command.handler(prompt.text, hostCtx(sessionID));
 							},
 						});
@@ -405,56 +707,38 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 					await emit("input", { source: "interactive", text: event.prompt.text }, event.sessionID);
 					pendingPrompt.set(event.sessionID, event.prompt.text);
 				}),
-				await ctx.session.hook("context", async event => {
+				await ctx.session.hook("experimental.step", async event => {
 					const sessionID = event.sessionID;
 					busy.add(sessionID);
 					await ensureSession(sessionID);
+					event.messages.push(...(notices.get(sessionID) ?? []));
+					notices.delete(sessionID);
 					const prompt = pendingPrompt.get(sessionID);
-					if (prompt !== undefined) {
-						pendingPrompt.delete(sessionID);
-						const [result] = await emit(
-							"before_agent_start",
-							{ reason: "prompt", prompt, systemPrompt: [] },
-							sessionID,
-						);
-						const policy = asRecord(result)?.["systemPrompt"];
-						injected.set(
-							sessionID,
-							Array.isArray(policy)
-								? policy.filter((entry): entry is string => typeof entry === "string")
-								: [],
-						);
-					} else {
-						// A later request in the same execution means the previous turn ended. Automatic
-						// triage runs in the background so the model request is not delayed.
-						void emit("turn_end", {}, sessionID);
-					}
-					const subagent = subagents.has(sessionID);
-					if (subagent) {
-						// A subagent carries none of the diagnostic schemas.
-						for (const name of Object.keys(event.tools))
-							if (name.startsWith("jev_")) delete event.tools[name];
-					}
-					// OMP's context event appended hidden custom messages; here they become system text.
-					const [extra] = await emit("context", { messages: [] }, sessionID);
-					const added = ((asRecord(extra)?.["messages"] as unknown[] | undefined) ?? []).flatMap(
-						value => {
-							const content = asRecord(value)?.["content"];
-							return typeof content === "string" ? [content] : [];
-						},
+					pendingPrompt.delete(sessionID);
+					const [, checklist] = await policyFor(sessionID, prompt);
+					// A later step in the same execution means the previous turn ended. Automatic triage runs in
+					// the background so the model request is not delayed.
+					if (prompt === undefined) void emit("turn_end", {}, sessionID);
+					if (parents.has(sessionID)) return;
+					event.messages.push(
+						...checklistUpdate(sessionID, checklist),
+						...(await newFeedback(sessionID)),
 					);
-					const texts = subagent ? [] : [...(injected.get(sessionID) ?? []), ...added];
-					if (texts.length > 0) event.system.push({ type: "text", text: texts.join("\n\n") });
-					// Owner-only notices (status, mode) never reach the model.
-					for (let index = event.messages.length - 1; index >= 0; index -= 1) {
-						if (event.messages[index]?.metadata?.["jevstice"] === OWNER_ONLY)
-							event.messages.splice(index, 1);
-					}
 				}),
+				await ctx.session.hook("context", shapeRequest),
+				await ctx.session.hook("compaction", shapeRequest),
+				await ctx.session.hook("generate", shapeRequest),
 				await ctx.tool.hook("execute.before", async event => {
-					const call = translate(event.tool, event.input);
+					const call = translate(event.tool, event.input, event.info);
 					if (call === undefined) return;
 					await ensureSession(event.sessionID);
+					// It may change files for as long as it runs, so evidence from before it is stale now.
+					if (isDetached(call))
+						await emit(
+							"workspace_change",
+							{ toolName: call.tool, input: call.input },
+							event.sessionID,
+						);
 					await emit(
 						"tool_call",
 						{ toolCallId: event.id, toolName: call.tool, input: call.input },
@@ -462,27 +746,43 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 					);
 				}),
 				await ctx.tool.hook("execute.after", async event => {
-					const call = translate(event.tool, event.input);
+					const call = translate(event.tool, event.input, event.info);
 					if (call === undefined) return;
-					await ensureSession(event.sessionID);
-					const background = call.tool === "bash" && asRecord(call.input)?.["background"] === true;
+					const { sessionID } = event;
+					await ensureSession(sessionID);
+					await reportChange(sessionID, call);
+					const metadata = event.status === "error" ? {} : (asRecord(event.result.metadata) ?? {});
+					const shellID = metadata["shellID"];
+					const running =
+						call.tool === "bash" && metadata["status"] === "running" && typeof shellID === "string";
+					if (running) {
+						const awaited = !isDetached(call);
+						background.set(shellID, { sessionID, callID: event.id, call, awaited });
+						// Nothing is known about it yet. Its notice brings the result.
+						if (!awaited) return;
+					}
 					const text =
 						event.status === "error"
 							? event.error.message
-							: background
-								? `${contentText(event.result.content)}\n[background job started; its output was not observed]`
-								: contentText(event.result.content) || JSON.stringify(event.result.output ?? "");
+							: contentText(event.result.content) || JSON.stringify(event.result.output ?? "");
+					const failed = call.tool === "bash" && commandFailed(metadata);
 					await emit(
 						"tool_result",
 						{
 							toolCallId: event.id,
 							toolName: call.tool,
 							input: call.input,
-							content: [{ type: "text", text }],
-							isError: event.status === "error",
-							details: {},
+							content: [{ type: "text", text: failed ? commandText(text, metadata) : text }],
+							isError: event.status === "error" || failed,
+							details: {
+								...(running ? { async: { jobId: shellID, type: call.tool } } : {}),
+								...(metadata["truncated"] === true
+									? { meta: { limits: { truncated: true } } }
+									: {}),
+								...(call.tool === "task" ? { changesReported: true } : {}),
+							},
 						},
-						event.sessionID,
+						sessionID,
 					);
 				}),
 				await ctx.session.hook("experimental.idle", async event => {
@@ -491,6 +791,16 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 					if (!seen.has(sessionID)) return;
 					// A turn without tool calls ends here; triage must exist before the completion review.
 					await emit("turn_end", {}, sessionID);
+					// A subagent has no Jev tools, and its parent reviews the work.
+					if (parents.has(sessionID)) return;
+					// The session's own background work wakes it again, so the turn isn't over. A command the
+					// agent sent there itself, such as a dev server, may run on.
+					const waiting = event.background.some(
+						item =>
+							item.sessionID === sessionID &&
+							(item.kind !== "shell" || background.get(item.shellID)?.awaited === true),
+					);
+					if (waiting) return;
 					const [result] = await emit("session_stop", {}, sessionID);
 					const decision = asRecord(result);
 					// The research reminder gets one follow-up; a synthetic message continues the same execution.
@@ -509,12 +819,37 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 			const stop = new AbortController();
 			void (async () => {
 				for await (const event of ctx.event.subscribe({
-					types: ["session.deleted"],
+					types: [
+						"experimental.job.updated",
+						"session.inbox.enqueued",
+						"session.compaction.ended",
+						"session.revert.committed",
+						"session.deleted",
+					],
 					signal: stop.signal,
 				})) {
-					const sessionID = event.data.sessionID;
-					await emit("session_shutdown", {}, sessionID);
-					forget(sessionID);
+					if (event.type === "experimental.job.updated") {
+						// A cancelled command may send no notice.
+						const { info } = event.data;
+						if (info.kind === "shell" && info.status === "cancelled")
+							await finishCommand(info.shellID, "cancelled", "");
+						continue;
+					}
+					if (event.type === "session.inbox.enqueued") {
+						const { item } = event.data;
+						if (item.type === "synthetic")
+							await readNotice(item.payload.text, item.payload.metadata);
+						continue;
+					}
+					const { sessionID } = event.data;
+					// The messages sent so far left the history; whatever still applies is sent again.
+					sent.delete(sessionID);
+					if (event.type === "session.revert.committed")
+						await emit("session_revert", {}, sessionID);
+					if (event.type === "session.deleted") {
+						await emit("session_shutdown", {}, sessionID);
+						forget(sessionID);
+					}
 				}
 			})().catch(error => {
 				if (!stop.signal.aborted) log("session event stream ended", error);

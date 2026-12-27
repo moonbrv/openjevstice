@@ -11,7 +11,7 @@ description: "Read at OpenCode session startup when the Jevstice plugin is loade
 
 This skill follows the ordinary Jevstice workflow for OpenCode. The strict autonomy supervisor of the original OMP addon is not part of this port.
 
-Triage is automatic in ordinary main sessions after the first turn: a later `jev_triage` reports the registered task instead of judging again. Subagent sessions are never triaged and do not see the `jev_*` tools. Approved obligations and plan steps are added to the system prompt as a checklist while they belong to the current task.
+Triage is automatic in ordinary main sessions after the first turn: a later `jev_triage` reports the registered task instead of judging again. Subagent sessions are never triaged and do not see the `jev_*` tools. Approved obligations and plan steps arrive as a checklist message while they belong to the current task; a newer list replaces the earlier one.
 
 ## Call a check
 
@@ -29,7 +29,7 @@ Jev is the TypeSafe decision model. Jevstice submits selected context to Jev (Ty
    {"items":[{"text":"--dry-run reports planned writes without writing any files.","source":"Add a --dry-run flag"},{"text":"The command's help explains --dry-run.","source":"document it in help"}]}
    ```
 
-2. **Execute and verify.** Implement the requested behavior and exercise it through the actual interface. Preserve the changed code and the literal verification command and output in OpenCode tool results. For the example, exercise `--dry-run` in a disposable directory, check that the expected report appears and no file changes, and inspect `--help`. Verify after the last edit; a later edit clears retained execution evidence. An asynchronous launch is not its result.
+2. **Execute and verify.** Implement the requested behavior and exercise it through the actual interface. Preserve the changed code and the literal verification command and output in OpenCode tool results. For the example, exercise `--dry-run` in a disposable directory, check that the expected report appears and no file changes, and inspect `--help`. Verify after the last edit, including a subagent's; a later edit clears retained execution evidence. An asynchronous launch is not its result: that is recorded when the command ends.
 3. **Outcome.** Call `jev_acceptance` with `{"aspect":"outcome"}`. Do not pass a hand-written claim in place of recorded observations. Without a registered plan, the check uses approved requirements and retained code and execution results. With a registered plan, it checks each task and runs integrated review only after all tasks pass on the same revision. Improve a vague task by giving it an observable outcome and a check. Assess evidence-backed cuts separately; keep anything required for the behavior.
 4. **Report.** Correct a defect established by the evidence. Recheck only when a specific new observation addresses the gap. Report what ran and what it demonstrated separately from Jev's verdict and any unresolved finding. Do not add triage, staged planning, aspect acceptance, or developer review just to finish.
 

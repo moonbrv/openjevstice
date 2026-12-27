@@ -1,6 +1,6 @@
 {
   "name": "openjevstice",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Jevstice for OpenCode V2: Jev diagnostic checks at tool boundaries. Never grants or withholds execution permission.",
   "license": "MIT",
   "type": "module",
@@ -24,13 +24,13 @@
     "format:check": "oxfmt --check"
   },
   "dependencies": {
-    "@opencode/plugin": "^2.5.1",
+    "@opencode/plugin": "^2.6.0",
     "@typesafe-ai/sdk": "^0.6.0"
   },
   "devDependencies": {
-    "@opencode/theme": "2.5.1",
-    "@opentui/core": "0.9.13",
-    "@opentui/solid": "0.9.13",
+    "@opencode/theme": "2.6.7",
+    "@opentui/core": "0.9.18",
+    "@opentui/solid": "0.9.18",
     "@types/bun": "^1.1.0",
     "oxfmt": "^0.83.0",
     "oxlint": "^1.98.0",

@@ -1100,11 +1100,15 @@ export function createJevController(deps: ControllerDeps): JevController {
 		pending.set(jobId, effect);
 		pendingEffects.set(session, pending);
 	};
-	const invalidateForeignEffect = (session: string, state: JevState): void => {
-		// Move the workspace revision without recording work or output from another mode.
+	const invalidateForeignEffect = (
+		session: string,
+		state: JevState,
+		unknownTargets = true,
+	): void => {
+		// Move the workspace revision without recording work or output from another mode or session.
 		state.revision += 1;
 		delete state.completion;
-		advanceWorkEvidence(session, state, true);
+		advanceWorkEvidence(session, state, unknownTargets);
 	};
 	return {
 		register(pi: PiApi): void {
@@ -1538,6 +1542,7 @@ export function createJevController(deps: ControllerDeps): JevController {
 								ctx,
 								"jev.status",
 								`Session mode: ${disabled(ctx) ? "off" : "on"}.\n\n${statusText(state, binding)}`,
+								"Jev · Status",
 							);
 					};
 					if (state.plan === undefined || deps.autonomy !== undefined) show(resultBinding(state));
@@ -2096,6 +2101,8 @@ export function createJevController(deps: ControllerDeps): JevController {
 						role: "custom",
 						customType: "jev.feedback",
 						content: "text" in applicable ? applicable.text : applicable.content,
+						// Lets the host skip an outcome that is still pending or already delivered.
+						...("text" in applicable ? { details: applicable.details } : {}),
 						display: false,
 						timestamp: applicable.timestamp,
 					});
@@ -2223,10 +2230,15 @@ export function createJevController(deps: ControllerDeps): JevController {
 					const paths = fileEdit ? editedPaths(tool, input) : undefined;
 					if (fileEdit) invalidateFileEvidence(session, state, paths);
 					if (consequential) {
-						if (succeeded) recordAction(state, action);
+						// A host that reports a subagent's changes itself (`workspace_change`) marks the call that
+						// starts it: starting a subagent is work to check, but changes no file yet.
+						const changed = details?.["changesReported"] !== true;
+						if (succeeded || !changed) recordAction(state, action, changed);
 						else recordFailedAction(state, action);
-						if (deps.autonomy === undefined) advanceWorkEvidence(session, state, !sameTask);
-						if (deps.autonomy === undefined && sameTask && !fileEdit) pruneChangedFiles(state);
+						if (deps.autonomy === undefined && changed) {
+							advanceWorkEvidence(session, state, !sameTask);
+							if (sameTask && !fileEdit) pruneChangedFiles(state);
+						}
 						diagnoseAction(ctx, state, tool, input, { succeeded, observed }, sameTask);
 					}
 					if (deps.autonomy === undefined && fresh) {
@@ -2348,6 +2360,32 @@ export function createJevController(deps: ControllerDeps): JevController {
 						);
 				}
 				await deps.autonomy?.toolResult(ctx, state, event);
+			});
+			/**
+			 * The host saw a call outside this session's own finished ones change files: a subagent's, or a
+			 * command that starts running in the background. Earlier evidence is stale; the call's output is
+			 * not this session's.
+			 */
+			pi.on("workspace_change", (event, ctx) => {
+				const change = asRecord(event);
+				const tool = change?.["toolName"];
+				const session = sessionIdOf(ctx);
+				const state = states.get(session);
+				if (deps.autonomy !== undefined || state === undefined || typeof tool !== "string") return;
+				if (!isConsequentialMutation(tool, change?.["input"])) return;
+				invalidateForeignEffect(session, state, false);
+				pruneChangedFiles(state);
+			});
+			/** The owner rolled the session and its files back: no observation applies. Approvals stand. */
+			pi.on("session_revert", (_event, ctx) => {
+				const session = sessionIdOf(ctx);
+				const state = states.get(session);
+				if (deps.autonomy !== undefined || state === undefined) return;
+				state.actions = [];
+				invalidateForeignEffect(session, state);
+				const research = researchTurns.get(state);
+				research?.scope.sources.clear();
+				research?.previous?.sources.clear();
 			});
 			pi.on("session_stop", async (event, ctx) => {
 				const state = stateFor(ctx);

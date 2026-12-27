@@ -2,7 +2,7 @@
  * Jevstice for OpenCode V2: the TUI plugin entry.
  *
  * Shows owner notices (`/jev-status`, `/jev`, Jev warnings) as soon as the server part emits them.
- * Without it, they wait in the session inbox until the owner's next prompt.
+ * Without it, only one line per notice appears in the transcript, with the next model step.
  *
  * With the server option `sidebar: true`, the server part also emits one `result` event per Jev
  * result, and this part lists them in the session sidebar. The section is added on the first event,
