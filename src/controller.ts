@@ -26,7 +26,12 @@ import {
 import { createToolCatalog, toolInstructions } from "./guidance.js";
 import { readLocalArtifact } from "./artifact.js";
 import { factCheck, FACT_CHECK_GUIDANCE, isResearchTool, requestsFactCheck } from "./factCheck.js";
-import { isConsequentialMutation, isPublishingCommand, type GateVerdict } from "./gates.js";
+import {
+	isConsequentialMutation,
+	isFileEdit,
+	isPublishingCommand,
+	type GateVerdict,
+} from "./gates.js";
 import { issueWork, type IssueWorkflow } from "./issueWork.js";
 import type { Judge } from "./judge.js";
 import {
@@ -422,9 +427,6 @@ function targetOf(input: unknown): string {
 	}
 	return "(unnamed target)";
 }
-
-const isFileEdit = (tool: string): boolean =>
-	tool === "write" || tool === "edit" || tool === "ast_edit";
 
 const MAX_LOCATOR_CHARS = 4096;
 /** So a crawl doesn't push out every other source. */
@@ -1886,6 +1888,7 @@ export function createJevController(deps: ControllerDeps): JevController {
 				input: unknown,
 				hostOutcome: { succeeded: boolean; observed: string },
 				sameTask = true,
+				changed = true,
 			): void => {
 				recordDiagnostic(
 					state,
@@ -1914,7 +1917,7 @@ export function createJevController(deps: ControllerDeps): JevController {
 					target: targetOf(input),
 					change: JSON.stringify(input ?? null),
 					hostOutcome,
-					reviewRevision: state.revision - 1,
+					reviewRevision: changed ? state.revision - 1 : state.revision,
 				};
 				const settle = (outcome: ToolOutcome): void => {
 					if (!current(ctx, state)) return;
@@ -1991,8 +1994,10 @@ export function createJevController(deps: ControllerDeps): JevController {
 					if (pending.size === 0) pendingEffects.delete(session);
 					if (disabled(ctx)) continue;
 					const state = stateFor(ctx);
+					// The host looked at the files, and they are as they were.
+					const changed = job?.["filesChanged"] !== false;
 					if (state !== effect.owner) {
-						if (effect.consequential) invalidateForeignEffect(session, state);
+						if (effect.consequential && changed) invalidateForeignEffect(session, state);
 						continue;
 					}
 					const sameTask = executionTaskOf(state) === effect.task;
@@ -2007,14 +2012,15 @@ export function createJevController(deps: ControllerDeps): JevController {
 					const succeeded = status === "completed";
 					const fresh = sameTask && codeVersionOf(state) === effect.codeVersion;
 					if (effect.consequential) {
-						if (succeeded) recordAction(state, action);
+						if (succeeded || !changed) recordAction(state, action, changed);
 						else recordFailedAction(state, action);
-						advanceWorkEvidence(session, state, !sameTask);
-						if (sameTask) pruneChangedFiles(state);
+						if (changed) advanceWorkEvidence(session, state, !sameTask);
 						if (sameTask) {
+							if (changed) pruneChangedFiles(state);
 							state.diagnostics!.checks.not_checked -= 1;
 							state.diagnostics!.work.not_checked -= 1;
-							diagnoseAction(ctx, state, effect.tool, effect.input, { succeeded, observed });
+							const result = { succeeded, observed };
+							diagnoseAction(ctx, state, effect.tool, effect.input, result, true, changed);
 						}
 					}
 					// Observe the workspace effect without attributing another task's output to this one.
@@ -2201,6 +2207,9 @@ export function createJevController(deps: ControllerDeps): JevController {
 						? asyncReceipt["jobId"]
 						: undefined;
 				const off = disabled(ctx);
+				// The host knows that the call left the project's files alone: it looked at them, or the call
+				// starts a subagent, whose own changes it reports (`workspace_change`).
+				const changed = details?.["filesChanged"] !== false;
 				if (
 					deps.autonomy === undefined &&
 					(off || (started !== undefined && started.owner !== states.get(session)))
@@ -2215,7 +2224,7 @@ export function createJevController(deps: ControllerDeps): JevController {
 								codeVersion: 0,
 								consequential,
 							});
-						if (!off && (asyncReceipt === undefined || jobId !== undefined))
+						if (!off && changed && (asyncReceipt === undefined || jobId !== undefined))
 							invalidateForeignEffect(session, stateFor(ctx));
 					}
 					return;
@@ -2257,16 +2266,14 @@ export function createJevController(deps: ControllerDeps): JevController {
 					if (fileEdit && (consequential || paths !== undefined))
 						invalidateFileEvidence(session, state, paths);
 					if (consequential) {
-						// A host that reports a subagent's changes itself (`workspace_change`) marks the call that
-						// starts it: starting a subagent is work to check, but changes no file yet.
-						const changed = details?.["changesReported"] !== true;
+						// A call that changed no file can still be work to check, such as a published message.
 						if (succeeded || !changed) recordAction(state, action, changed);
 						else recordFailedAction(state, action);
 						if (deps.autonomy === undefined && changed) {
 							advanceWorkEvidence(session, state, !sameTask);
 							if (sameTask && !fileEdit) pruneChangedFiles(state);
 						}
-						diagnoseAction(ctx, state, tool, input, { succeeded, observed }, sameTask);
+						diagnoseAction(ctx, state, tool, input, { succeeded, observed }, sameTask, changed);
 					}
 					if (deps.autonomy === undefined && fresh) {
 						let content: unknown = record?.["content"];
@@ -2386,9 +2393,9 @@ export function createJevController(deps: ControllerDeps): JevController {
 				await deps.autonomy?.toolResult(ctx, state, event);
 			});
 			/**
-			 * The host saw a call outside this session's own finished ones change files: a subagent's, or a
-			 * command that starts running in the background. Earlier evidence is stale; the call's output is
-			 * not this session's.
+			 * Files changed, or may from now on, other than by a call of this session that ended: a subagent's
+			 * call, a command that starts running in the background, or someone else's edit between two calls.
+			 * Earlier evidence is stale; the call's output is not this session's.
 			 */
 			pi.on("workspace_change", (event, ctx) => {
 				const change = asRecord(event);

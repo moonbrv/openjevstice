@@ -769,6 +769,10 @@ function wrappedCalls(input: unknown): Array<{ name: string; input: unknown }> |
 	return wrapped;
 }
 
+/** Whether a tool edits the files it is given, so that its call shows what changed. */
+export const isFileEdit = (tool: string): boolean =>
+	tool === "write" || tool === "edit" || tool === "ast_edit";
+
 /** True when the call changes the working tree: a consequential tool at a filesystem-like target. */
 export function isConsequentialMutation(toolName: string, input: unknown): boolean {
 	// A wrapper is judged by the calls it carries: one consequential call makes the whole call one.

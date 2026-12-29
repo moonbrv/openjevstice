@@ -18,9 +18,12 @@
  * | `session_stop`       | `session.hook("experimental.idle")`                         |
  * | `session_shutdown`   | `session.deleted` event                                     |
  *
- * Three more events exist only here: `workspace_change` (a subagent, or a command that starts running in
- * the background, may change files), `web_fetch` (a Code Mode script or an MCP tool returned text from
+ * Three more events exist only here: `workspace_change` (files changed, or may from now on, other than by
+ * a call of the session that ended), `web_fetch` (a Code Mode script or an MCP tool returned text from
  * web pages) and `session_revert` (`session.revert.committed`).
+ *
+ * Whether a command changed files is seen rather than guessed: the bridge looks at the project's files
+ * before and after it (`worktree.ts`). A test run that changed nothing leaves earlier results valid.
  *
  * A command in the background has no result yet when its call returns. OpenCode reports the end in a
  * message, read from the `session.inbox.enqueued` event. One the agent sent there itself then becomes
@@ -42,7 +45,7 @@
 import { isAbsolute, join, relative, sep } from "node:path";
 import type { Plugin } from "@opencode/plugin";
 import type { PiApi, PiToolDefinition, SchemaBuilder } from "./controller.js";
-import { isConsequentialMutation, namesChange } from "./gates.js";
+import { isConsequentialMutation, isFileEdit, namesChange } from "./gates.js";
 import { displayName, verdictLine, verdictSummary, type VerdictSummary } from "./presentation.js";
 import {
 	CHECK_COUNTS,
@@ -55,6 +58,7 @@ import {
 import { jsonSchemaBuilder, toJsonSchema } from "./schema.js";
 import { absolutePath } from "./sources.js";
 import { asRecord } from "./types.js";
+import { createWorktree } from "./worktree.js";
 
 type Context = Parameters<Plugin.Plugin["setup"]>[0];
 type Handler = (event: unknown, ctx: unknown) => unknown;
@@ -95,6 +99,13 @@ interface BackgroundCommand {
 	call: Call;
 	/** OpenCode moved it there after a timeout, so the agent still expects its result. */
 	awaited: boolean;
+}
+
+/** A command or an edit that hasn't ended. All sessions work on the same files. */
+interface Running {
+	sessionID: string;
+	/** Another one ended with changed files while this one ran, so the change may be this one's. */
+	suspect: boolean;
 }
 
 /** What the model already has from Jevstice in its history. A compaction or a revert drops it. */
@@ -287,6 +298,10 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 	const notices = new Map<string, StepMessage[]>();
 	const sent = new Map<string, Sent>();
 	const background = new Map<string, BackgroundCommand>();
+	const worktree = createWorktree(directory);
+	/** The state of the project's files when each session last looked at them. */
+	const looks = new Map<string, string>();
+	const running = new Map<string, Running>();
 
 	/** Emits a live notice to the TUI part; set once `activate` registers the RPC. */
 	let emitNotice: ((notice: Notice) => Promise<void>) | undefined;
@@ -374,6 +389,15 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 		return results;
 	};
 
+	/** Whether files changed since this session last looked, by anyone; `undefined` if nobody can tell. */
+	const filesChanged = async (sessionID: string): Promise<boolean | undefined> => {
+		const now = await worktree.look();
+		const before = looks.get(sessionID);
+		if (now === undefined) looks.delete(sessionID);
+		else looks.set(sessionID, now);
+		return now === undefined || before === undefined ? undefined : now !== before;
+	};
+
 	const startSession = async (sessionID: string): Promise<void> => {
 		try {
 			const info = asRecord(await ctx.session.get({ sessionID }));
@@ -383,6 +407,8 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 			// Unknown parentage keeps the main-session behavior.
 			log("could not read session info", error);
 		}
+		// Later looks compare with this one; they wait for it, but nothing else has to.
+		void filesChanged(sessionID);
 		await emit("session_start", {}, sessionID);
 	};
 
@@ -400,9 +426,10 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 		parents.delete(sessionID);
 		notices.delete(sessionID);
 		sent.delete(sessionID);
+		looks.delete(sessionID);
 		sidebarChoice.delete(sessionID);
-		for (const [shellID, command] of background)
-			if (command.sessionID === sessionID) background.delete(shellID);
+		for (const calls of [background, running])
+			for (const [id, call] of calls) if (call.sessionID === sessionID) calls.delete(id);
 	};
 
 	const sentTo = (sessionID: string): Sent => {
@@ -475,15 +502,39 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 	};
 
 	/**
-	 * A subagent works in the same directory, so its changes make its parents' evidence stale. Starting
-	 * another subagent changes nothing by itself: that one reports its own changes.
+	 * A subagent works in the same directory, so its changes make its parents' evidence stale. A parent
+	 * that has seen these files itself has only evidence from after the change, unless the call `mayGoOn`
+	 * or its change was already there before it ended.
 	 */
-	const reportChange = async (sessionID: string, call: Call): Promise<void> => {
-		if (call.tool === "task") return;
+	const reportChange = async (sessionID: string, call: Call, mayGoOn = false): Promise<void> => {
+		const files = looks.get(sessionID);
 		for (let id = parents.get(sessionID); id !== undefined; id = parents.get(id)) {
+			if (!mayGoOn && files !== undefined && looks.get(id) === files) continue;
+			if (files !== undefined) looks.set(id, files);
 			await ensureSession(id);
 			await emit("workspace_change", { toolName: call.tool, input: call.input }, id);
 		}
+	};
+
+	/** Whether a call that ended is known to have left the project's files as they were. */
+	const changedNothing = async (
+		{ sessionID, callID, call }: Omit<BackgroundCommand, "awaited">,
+		succeeded: boolean,
+	): Promise<boolean> => {
+		// Starting a subagent changes nothing by itself: the subagent reports its own changes.
+		if (call.tool === "task") return true;
+		if (!isConsequentialMutation(call.tool, call.input)) return false;
+		const changed = await filesChanged(sessionID);
+		const suspect = running.get(callID)?.suspect === true;
+		running.delete(callID);
+		// An edit that succeeded changed its file, wherever that is.
+		const edited = isFileEdit(call.tool) && succeeded;
+		if (changed === false && !suspect && !edited && worktree.covers(call.input)) return true;
+		// The change counts as this call's. If it was made by one that still runs, it counts again when
+		// that one ends, because the results until then may be from before it.
+		if (changed === true && !edited) for (const other of running.values()) other.suspect = true;
+		await reportChange(sessionID, call, suspect);
+		return false;
 	};
 
 	/** Record how a background command ended, as evidence of the session that ran it. */
@@ -497,9 +548,16 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 		if (command === undefined) return;
 		background.delete(shellID);
 		const { sessionID, callID, call, awaited } = command;
+		// Stopping a dev server says nothing about the work.
+		if (!awaited && status === "cancelled") {
+			running.delete(callID);
+			return;
+		}
+		const unchanged = await changedNothing(command, status === "completed");
+		const files = unchanged ? { filesChanged: false } : {};
 		if (awaited) {
 			const resultText = truncated ? `${text}\n[host output incomplete]` : text;
-			const job = { jobId: shellID, type: call.tool, status, resultText };
+			const job = { jobId: shellID, type: call.tool, status, resultText, ...files };
 			await emit(
 				"context",
 				{
@@ -515,8 +573,6 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 				sessionID,
 			);
 		} else {
-			// Stopping a dev server says nothing about the work.
-			if (status === "cancelled") return;
 			await emit(
 				"tool_result",
 				{
@@ -525,12 +581,11 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 					input: call.input,
 					content: [{ type: "text", text }],
 					isError: status === "failed",
-					details: truncated ? { meta: { limits: { truncated } } } : {},
+					details: { ...files, ...(truncated ? { meta: { limits: { truncated } } } : {}) },
 				},
 				sessionID,
 			);
 		}
-		await reportChange(sessionID, call);
 	};
 
 	/** Reads OpenCode's message that a background command ended. Other messages change nothing. */
@@ -787,19 +842,19 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 				await ctx.tool.hook("execute.before", async event => {
 					const call = translate(event.tool, event.input, event.info);
 					if (call === undefined) return;
-					await ensureSession(event.sessionID);
-					// It may change files for as long as it runs, so evidence from before it is stale now.
-					if (isDetached(call))
-						await emit(
-							"workspace_change",
-							{ toolName: call.tool, input: call.input },
-							event.sessionID,
-						);
-					await emit(
-						"tool_call",
-						{ toolCallId: event.id, toolName: call.tool, input: call.input },
-						event.sessionID,
-					);
+					const { sessionID } = event;
+					const { tool: toolName, input } = call;
+					await ensureSession(sessionID);
+					const consequential = toolName !== "task" && isConsequentialMutation(toolName, input);
+					// The owner or a dev server can change files between two calls.
+					const changed =
+						consequential && !isFileEdit(toolName) && (await filesChanged(sessionID)) === true;
+					if (consequential) running.set(event.id, { sessionID, suspect: false });
+					// A command in the background may change files for as long as it runs.
+					if (changed || isDetached(call))
+						await emit("workspace_change", { toolName, input }, sessionID);
+					if (changed) await reportChange(sessionID, call);
+					await emit("tool_call", { toolCallId: event.id, toolName, input }, sessionID);
 				}),
 				await ctx.tool.hook("execute.after", async event => {
 					const { sessionID } = event;
@@ -814,16 +869,19 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 					const call = translate(event.tool, event.input, event.info);
 					if (call === undefined) return;
 					await ensureSession(sessionID);
-					await reportChange(sessionID, call);
+					const started = { sessionID, callID: event.id, call };
 					const shellID = metadata["shellID"];
-					const running =
+					const goesOn =
 						call.tool === "bash" && metadata["status"] === "running" && typeof shellID === "string";
-					if (running) {
+					if (goesOn) {
 						const awaited = !isDetached(call);
-						background.set(shellID, { sessionID, callID: event.id, call, awaited });
+						background.set(shellID, { ...started, awaited });
+						if (isConsequentialMutation(call.tool, call.input))
+							await reportChange(sessionID, call, true);
 						// Nothing is known about it yet. Its notice brings the result.
 						if (!awaited) return;
 					}
+					const unchanged = !goesOn && (await changedNothing(started, event.status !== "error"));
 					const file =
 						call.tool === "read" && event.status !== "error"
 							? fileText(event.result.output)
@@ -843,11 +901,11 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 							content: [{ type: "text", text: failed ? commandText(text, metadata) : text }],
 							isError: event.status === "error" || failed,
 							details: {
-								...(running ? { async: { jobId: shellID, type: call.tool } } : {}),
+								...(goesOn ? { async: { jobId: shellID, type: call.tool } } : {}),
 								...(metadata["truncated"] === true
 									? { meta: { limits: { truncated: true } } }
 									: {}),
-								...(call.tool === "task" ? { changesReported: true } : {}),
+								...(unchanged ? { filesChanged: false } : {}),
 								...(file?.whole === true ? { wholeFile: true } : {}),
 							},
 						},
@@ -913,8 +971,10 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 					const { sessionID } = event.data;
 					// The messages sent so far left the history; whatever still applies is sent again.
 					sent.delete(sessionID);
-					if (event.type === "session.revert.committed")
+					if (event.type === "session.revert.committed") {
+						await filesChanged(sessionID);
 						await emit("session_revert", {}, sessionID);
+					}
 					if (event.type === "session.deleted") {
 						await emit("session_shutdown", {}, sessionID);
 						forget(sessionID);

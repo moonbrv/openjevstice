@@ -1,6 +1,8 @@
 /** The OpenCode bridge against a fake plugin context that freezes what it hands over, like OpenCode. */
 import { describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { EventEmitter, on } from "node:events";
+import { writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,6 +28,8 @@ type Result = {
 	metadata?: Metadata;
 	error?: string;
 	info?: unknown;
+	/** What the call does between the two hooks. */
+	effect?: () => unknown;
 };
 
 async function bridge(parents: Record<string, string> = {}, options: { sidebar?: boolean } = {}) {
@@ -81,8 +85,11 @@ async function bridge(parents: Record<string, string> = {}, options: { sidebar?:
 		},
 		event: {
 			subscribe: async function* ({ types, signal }: { types: string[]; signal: AbortSignal }) {
-				for await (const [event] of on(events, "event", { signal }))
+				for await (const [{ handled, ...event }] of on(events, "event", { signal })) {
 					if (types.includes(event.type)) yield event;
+					// The bridge asks for the next event once it is done with this one.
+					handled();
+				}
 			},
 		},
 	};
@@ -121,8 +128,9 @@ async function bridge(parents: Record<string, string> = {}, options: { sidebar?:
 	const sessionID = "ses_1";
 	/** Emits an OpenCode event and lets the bridge handle it. */
 	const publish = async (type: string, data: Metadata = {}) => {
-		events.emit("event", { type, data: { sessionID, ...data } });
-		await settle();
+		const { promise, resolve } = Promise.withResolvers<void>();
+		events.emit("event", { type, data: { sessionID, ...data }, handled: resolve });
+		await promise;
 	};
 	const call = async (name: string, input: unknown, session: string = sessionID) => {
 		const result = await tools
@@ -174,9 +182,10 @@ async function bridge(parents: Record<string, string> = {}, options: { sidebar?:
 		hook("session.experimental.idle", { sessionID: id, background: running });
 	/** One tool call through both tool hooks. */
 	const tool = async (name: string, input: unknown, result: Result = {}, id = sessionID) => {
-		const { content = "ok", output, metadata, error, info } = result;
+		const { content = "ok", output, metadata, error, info, effect } = result;
 		const base = { tool: name, input, id: `call-${Math.random()}`, info, sessionID: id };
 		await hook("tool.execute.before", deepFreeze({ ...base }));
+		await effect?.();
 		await hook(
 			"tool.execute.after",
 			deepFreeze({
@@ -1152,5 +1161,236 @@ describe("OpenCode bridge sources", () => {
 		await prompt("Implement a coverage dashboard");
 		await script("<h1>Coverage</h1>", [{ url: "http://localhost:3000/" }]);
 		expect(await cite(["http://localhost:3000", "<h1>Coverage</h1>"])).toEqual([local]);
+	});
+});
+
+type Gate = ReturnType<typeof Promise.withResolvers<void>>;
+
+/** A bridge whose project is a Git repository, with an approved requirement. */
+const repository = async (parents: Record<string, string> = {}) => {
+	const host = await bridge(parents);
+	execFileSync("git", ["init", "-q"], { cwd: host.directory });
+	let version = 0;
+	/** Writes a file; each version has another size, so no clock can hide a change. */
+	const change = (name = "dash.ts") =>
+		writeFileSync(join(host.directory, name), "x".repeat((version += 1)));
+	change();
+	await host.approve();
+	// Looks at the files run one after another, so this waits for the one the session started with.
+	await host.tool("browser_click", {}, {}, "ses_other");
+	/** A command that ran to its end. */
+	const run = (command: string, effect?: () => unknown, id = host.sessionID) =>
+		host.tool(
+			"shell",
+			{ command },
+			{ content: `${command}: done`, metadata: { status: "completed", exit: 0 }, effect },
+			id,
+		);
+	/** The commands whose results acceptance can still use. */
+	const kept = async () =>
+		(await host.evidence()).flatMap(quote => /^\w+: bash (.*)$/mu.exec(quote)?.[1] ?? []);
+	return { ...host, change, run, kept };
+};
+
+describe("OpenCode bridge file changes", () => {
+	const checks = ["bun test", "bun run typecheck", "bun run lint"];
+
+	test("checks that change no file leave each other's results valid", async () => {
+		const { run, kept } = await repository();
+		for (const command of checks) await run(command);
+		expect(await kept()).toEqual(checks);
+	});
+
+	test("so do checks that run at the same time", async () => {
+		const { run, kept } = await repository();
+		await Promise.all(checks.map(command => run(command)));
+		expect((await kept()).toSorted()).toEqual(checks.toSorted());
+	});
+
+	test("a command that changes a file leaves only its own result", async () => {
+		const { run, kept, change } = await repository();
+		await run("bun test");
+		await run("bun test -u", () => change("dash.snap"));
+		expect(await kept()).toEqual(["bun test -u"]);
+		await run("bun run lint");
+		expect(await kept()).toEqual(["bun test -u", "bun run lint"]);
+	});
+
+	test("checks after an edit count, whatever ran before it doesn't", async () => {
+		const { run, tool, kept, change } = await repository();
+		await run("bun test");
+		await tool("edit", { path: "dash.ts", oldString: "a", newString: "b" }, { effect: change });
+		await run("git diff");
+		await Promise.all(checks.map(command => run(command)));
+		expect((await kept()).toSorted()).toEqual([...checks, "git diff"].toSorted());
+	});
+
+	test("an edit that failed without a change leaves results valid, a successful one never does", async () => {
+		const { run, tool, kept } = await repository();
+		await run("bun test");
+		const input = { path: "dash.ts", oldString: "a", newString: "b" };
+		await tool("edit", input, { error: "No match" });
+		expect(await kept()).toEqual(["bun test"]);
+		// A look doesn't show a change of a file that git ignores.
+		await tool("edit", { ...input, path: "dist/dash.js" });
+		expect(await kept()).toEqual([]);
+	});
+
+	test("a file someone else changes between two calls makes earlier results stale", async () => {
+		const { run, kept, change, publish } = await repository();
+		// The first command that may change files comes after the edit; the look at the start shows it.
+		await run("git diff");
+		change();
+		await run("bun test");
+		expect(await kept()).toEqual(["bun test"]);
+		change();
+		await run("bun run lint");
+		expect(await kept()).toEqual(["bun run lint"]);
+		await publish("session.revert.committed", { to: "msg_1" });
+		await run("git diff");
+		change();
+		await run("bun test");
+		expect(await kept()).toEqual(["bun test"]);
+	});
+
+	test.each([
+		["the same session", "ses_1"],
+		["a subagent", "ses_2"],
+	])("a result from during a command of %s that changed files is stale", async (_name, id) => {
+		const { run, kept, change } = await repository({ ses_2: "ses_1" });
+		const [formatting, testing, formatted, tested] = Array.from({ length: 4 }, () =>
+			Promise.withResolvers<void>(),
+		) as [Gate, Gate, Gate, Gate];
+		const format = run(
+			"bun run format",
+			async () => {
+				formatting.resolve();
+				await testing.promise;
+				change();
+				formatted.resolve();
+				await tested.promise;
+			},
+			id,
+		);
+		await formatting.promise;
+		await run("bun test", async () => {
+			testing.resolve();
+			await formatted.promise;
+		});
+		tested.resolve();
+		await format;
+		expect(await kept()).toEqual([]);
+	});
+
+	test("a result from during a background command that changed files is stale once that ends", async () => {
+		const { run, kept, change, background, end } = await repository();
+		await background("bun run codegen", "sh_1", { background: true });
+		await run("bun test", change);
+		await run("bun run lint");
+		expect(await kept()).toEqual(["bun test", "bun run lint"]);
+		await end("sh_1", "bun run codegen", "written", { exit: 0 });
+		expect(await kept()).toEqual([]);
+	});
+
+	test("a parent's results are stale as soon as its subagent's command goes on in the background", async () => {
+		const { run, kept, background } = await repository({ ses_2: "ses_1" });
+		await run("bun test");
+		await background("bun run codegen", "sh_1", {}, "ses_2");
+		expect(await kept()).toEqual([]);
+	});
+
+	test("an unknown tool counts by what it did", async () => {
+		const { run, tool, kept, change } = await repository();
+		await run("bun test");
+		await tool("browser_click", { selector: "#export" });
+		expect(await kept()).toEqual(["bun test"]);
+		await tool("browser_click", { selector: "#save" }, { effect: change });
+		expect(await kept()).toEqual([]);
+		// What it does elsewhere can't be seen.
+		await run("bun test");
+		await tool("files_create", { path: "/srv/dash.ts" });
+		expect(await kept()).toEqual([]);
+	});
+
+	test.each([
+		["in another directory", { command: "make", workdir: "/tmp" }],
+		["after a cd to one", { command: "cd /tmp && make" }],
+		["after a cd only the shell can follow", { command: 'cd "$TARGET" && make' }],
+		["with -C for one", { command: 'make -C "/srv/my lib" all' }],
+	])("a command %s counts as a change", async (_name, input) => {
+		const { run, tool, kept } = await repository();
+		await run("bun test");
+		await tool("shell", input, { content: "done", metadata: { status: "completed", exit: 0 } });
+		expect(await kept()).toEqual([input.command]);
+	});
+
+	test.each([
+		["in a directory of the project", { command: "make", workdir: "docs" }],
+		["after a cd to one", { command: "cd docs && make" }],
+		["with -C for one", { command: "make -C docs all" }],
+	])("a command %s that changes no file leaves results valid", async (_name, input) => {
+		const { run, tool, kept } = await repository();
+		await run("bun test");
+		await tool("shell", input, { content: "done", metadata: { status: "completed", exit: 0 } });
+		expect(await kept()).toEqual(["bun test", input.command]);
+	});
+
+	test("a subagent's command makes its parent's results stale only if it changed a file", async () => {
+		const { run, tool, kept, change } = await repository({ ses_2: "ses_1", ses_3: "ses_2" });
+		await run("git status");
+		await run("bun test", undefined, "ses_2");
+		expect(await kept()).toEqual(["git status"]);
+		for (const id of ["ses_2", "ses_3"]) {
+			await run("bun test");
+			await run("bun test", undefined, id);
+			expect((await kept()).at(-1)).toBe("bun test");
+			await run("bun run format", change, id);
+			expect(await kept()).toEqual([]);
+			await run("git diff");
+			await run("bun run lint");
+			expect(await kept()).toEqual(["git diff", "bun run lint"]);
+			await tool("write", { path: "ses.txt", content: id }, { effect: change });
+			await run("git status");
+			await run("bun test", undefined, id);
+			expect(await kept()).toEqual(["git status"]);
+			await tool("write", { path: "ses.txt", content: "" }, { effect: change }, id);
+		}
+	});
+
+	test("a parent's own edit, noticed by its subagent, leaves later results valid", async () => {
+		const { run, kept, change } = await repository({ ses_2: "ses_1" });
+		await run("make", undefined, "ses_2");
+		await run("bun run format", change);
+		await run("bun test");
+		await run("make", undefined, "ses_2");
+		expect(await kept()).toEqual(["bun run format", "bun test"]);
+	});
+
+	test("a command that ends in the background counts by what changed since the last look", async () => {
+		const { run, kept, change, background, end } = await repository();
+		for (const [shellID, input] of [
+			["sh_1", {}],
+			["sh_2", { background: true }],
+		] as const) {
+			await background("bun test", shellID, input);
+			await run("bun run lint");
+			await end(shellID, "bun test", "12 tests passed", { exit: 0 });
+			expect(await kept()).toEqual(["bun run lint", "bun test"]);
+		}
+		await background("bun run codegen", "sh_3");
+		await run("bun run lint");
+		change();
+		await end("sh_3", "bun run codegen", "written", { exit: 0 });
+		expect(await kept()).toEqual(["bun run codegen"]);
+	});
+
+	test("a rolled back session starts over", async () => {
+		const { run, kept, publish, change } = await repository();
+		await run("bun test");
+		change();
+		await publish("session.revert.committed", { to: "msg_1" });
+		await run("git diff");
+		await run("bun run lint");
+		expect(await kept()).toEqual(["git diff", "bun run lint"]);
 	});
 });
