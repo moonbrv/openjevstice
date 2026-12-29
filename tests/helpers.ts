@@ -23,6 +23,7 @@ interface JudgeCall {
 /** One typed fake answer: a choice label, a score, a yes probability and its confidence. */
 export interface FakeAnswer {
 	label?: string;
+	probabilities?: Record<string, number>;
 	probability?: number;
 	score?: number;
 	confidence?: number;
@@ -75,7 +76,14 @@ export function answeringJudge(table: Record<string, FakeAnswerSource>): FakeJud
 						problem: `fake label '${label ?? "(none)"}' was not offered for '${question.name}'`,
 					};
 				}
-				answers.push({ name: question.name, mode: "choice", label, confidence });
+				const { probabilities } = spec;
+				answers.push({
+					name: question.name,
+					mode: "choice",
+					label,
+					...(probabilities === undefined ? {} : { probabilities }),
+					confidence,
+				});
 				continue;
 			}
 			if (question.mode === "score") {

@@ -54,6 +54,8 @@ export interface JudgeAnswer {
 	score?: number;
 	/** mode=noul: probability of the true outcome. */
 	probability?: number;
+	/** mode=choice: how likely each label is, when the judge says so. */
+	probabilities?: Readonly<Record<string, number>>;
 	/** Choice/Score report this; Boolean derives certainty from the yes probability. */
 	confidence: number;
 }
@@ -244,7 +246,17 @@ export function normalizeAnswers(questions: readonly JudgeQuestion[], raw: unkno
 					problem: `answer '${question.name}' selected a choice that was not offered`,
 				};
 			}
-			normalized.push({ name: question.name, mode: "choice", label, confidence });
+			const probabilities = asRecord(answer["probabilities"]);
+			normalized.push({
+				name: question.name,
+				mode: "choice",
+				label,
+				...(probabilities !== undefined &&
+				Object.values(probabilities).every(value => probability(value) !== undefined)
+					? { probabilities: probabilities as Record<string, number> }
+					: {}),
+				confidence,
+			});
 			continue;
 		}
 		const value = answer["score"];

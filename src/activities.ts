@@ -27,6 +27,7 @@ import {
 	saidTrue,
 	scoreOf,
 	type Judge,
+	type JudgeAnswer,
 	type JudgeOutcome,
 	type JudgeQuestion,
 } from "./judge.js";
@@ -589,6 +590,30 @@ function basisOptions(items: readonly NumberedEvidence[]): Record<string, string
 }
 
 /**
+ * The basis the judge chose, and how sure it is that none is missing. It can share its answer between
+ * several items, such as two runs of one test, or between an item and "not needed". That leaves open
+ * which of them to name, not whether the evidence is there: only the share of "none" speaks against it.
+ */
+function basisAnswer(
+	{ label = "", confidence, probabilities = {} }: JudgeAnswer,
+	items: readonly NumberedEvidence[],
+): { label: string; confidence: number } {
+	const share = (name: string): number => probabilities[name] ?? 0;
+	const missing = share(BASIS_NONE);
+	const [likeliest] = items.map(item => item.id).toSorted((a, b) => share(b) - share(a));
+	if (
+		confidence >= POLICY.minConfidenceToApprove ||
+		label === BASIS_NONE ||
+		missing > POLICY.maxMissingBasis ||
+		likeliest === undefined ||
+		share(likeliest) <= missing
+	)
+		return { label, confidence };
+	// TypeSafe's formula for the confidence of a choice, with two alternatives: "none" and all others.
+	return { label: likeliest, confidence: 1 - 2 * missing };
+}
+
+/**
  * The basis the judge selected for one topic. `undefined` is no usable answer, so the basis is never
  * inferred; `null` is the judge's explicit none; an item is one exact submitted quote.
  */
@@ -598,15 +623,10 @@ function selectedBasis(
 	items: readonly NumberedEvidence[],
 ): NumberedEvidence | null | undefined {
 	const answer = answerOf(outcome, name);
-	if (
-		answer === undefined ||
-		answer.mode !== "choice" ||
-		answer.confidence < POLICY.minConfidenceToApprove
-	)
-		return undefined;
-	const label = answer.label ?? "";
-	if (label === BASIS_NONE) return null;
-	return items.find(item => item.id === label);
+	if (answer === undefined || answer.mode !== "choice") return undefined;
+	const { label, confidence } = basisAnswer(answer, items);
+	if (confidence < POLICY.minConfidenceToApprove) return undefined;
+	return label === BASIS_NONE ? null : items.find(item => item.id === label);
 }
 
 /** The reported form of a topic basis: selected id and exact quote, explicit none, or no answer. */
@@ -3001,16 +3021,14 @@ function unconfirmedBasis(
 	verdictUsable = true,
 ) {
 	const answer = answerOf(outcome, name);
-	if (
-		answer?.label === undefined ||
-		(verdictUsable && answer.confidence >= POLICY.minConfidenceToApprove)
-	)
-		return undefined;
-	const item = items.find(row => row.id === answer.label);
+	if (answer?.label === undefined) return undefined;
+	const { label, confidence } = basisAnswer(answer, items);
+	if (verdictUsable && confidence >= POLICY.minConfidenceToApprove) return undefined;
+	const item = items.find(row => row.id === label);
 	return {
 		...item,
-		id: answer.label,
-		confidence: answer.confidence,
+		id: label,
+		confidence,
 		status: "unconfirmed" as const,
 	};
 }

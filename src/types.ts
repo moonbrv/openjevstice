@@ -18,6 +18,12 @@ export const POLICY = {
 	 */
 	minConfidenceToApprove: 0.6,
 	/**
+	 * The largest share of "none" with which a citation shared between other options counts as settled.
+	 * In live runs, finished work that takes two or three commands to show stayed at 0.06 or below. With
+	 * 0.1, Jev 1.13 and 1.14 let more unfinished work pass.
+	 */
+	maxMissingBasis: 0.075,
+	/**
 	 * Boolean probability floor for recorded workflow decisions. Below-floor answers stay
 	 * inconclusive rather than approving a claim or proving a defect. These floors classify
 	 * evidence; they never authorize or prevent execution.
