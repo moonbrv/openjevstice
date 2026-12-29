@@ -65,6 +65,8 @@ export default Plugin.define({
 		}).register(host);
 		const skill = bundledSkill();
 		const skillRegistration = await ctx.skill.transform(editor => {
+			// The owner's own copy wins. OpenCode 2.7 has loaded it by now; 2.6 loads it later.
+			if (editor.get("jevstice") !== undefined) return;
 			editor.add({
 				id: Skill.ID.make("jevstice"),
 				name: Skill.Name.make("jevstice"),
@@ -75,8 +77,7 @@ export default Plugin.define({
 		});
 		const deactivate = await host.activate();
 		return async () => {
-			deactivate();
-			await skillRegistration.dispose();
+			await Promise.all([deactivate(), skillRegistration.dispose()]);
 		};
 	},
 });

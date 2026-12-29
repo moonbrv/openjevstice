@@ -159,7 +159,8 @@ const checksOf = (diagnostics: unknown): Record<CheckCount, number> | undefined 
 /** The PiApi the controller registers on, plus `activate` to install the OpenCode registrations. */
 export interface OpenCodeHost extends PiApi {
 	zod: SchemaBuilder;
-	activate(): Promise<() => void>;
+	/** Returns what removes them again. */
+	activate(): Promise<() => Promise<void>>;
 }
 
 /** Text of an OpenCode tool result's `content`, which is a string or a list of text/file parts. */
@@ -922,12 +923,12 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 			})().catch(error => {
 				if (!stop.signal.aborted) log("session event stream ended", error);
 			});
-			return () => {
+			return async () => {
 				emitNotice = undefined;
 				emitResult = undefined;
 				emitSidebar = undefined;
 				stop.abort();
-				for (const registration of registrations) void registration.dispose();
+				await Promise.all(registrations.map(registration => registration.dispose()));
 			};
 		},
 	};
