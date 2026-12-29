@@ -17,7 +17,7 @@
 import { planSections, type PlanSection } from "./artifact.js";
 import { antiSlopProtocol, type AntiSlopProtocol } from "./antiSlopProtocol.js";
 import type { PriorFact, VerifyObserved } from "./diagnosticResults.js";
-import type { FactSource } from "./factCheck.js";
+import type { FactSource } from "./sources.js";
 import { namesExternalDeliverable } from "./screen.js";
 import {
 	answerOf,

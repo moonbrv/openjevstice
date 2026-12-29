@@ -59,7 +59,7 @@ Jevstice sees tool calls and their results, not the model's reasoning. It can't 
 
 ## Install
 
-Requirements: OpenCode 2.6 or newer, Bun (for `bun install`), and a TypeSafe key. To use an OpenCode decision model instead of a key, see [Configuration](#configuration).
+Requirements: OpenCode 2.6.0 or newer (tested with 2.6.0 and 2.7.0), Bun (for `bun install`), and a TypeSafe key. To use an OpenCode decision model instead of a key, see [Configuration](#configuration).
 
 ```sh
 git clone <this repo> ~/opencode-plugins/openjevstice
@@ -93,7 +93,7 @@ If the key is missing or rejected, checks report `unavailable`. Work continues.
 - **Workflow injection**. A short workflow note (requirements first for a project change, `jev_acceptance {"aspect":"outcome"}` at the end, `jev_fact_check` for research) is added to the system prompt. It is the same in every request, including the ones OpenCode sends for a compaction, so the prompt prefix stays cacheable. Whatever changes reaches the agent as a message in the conversation: approved requirements and plan steps as a checklist while they belong to the current task, and findings from automatic checks. Each is sent once, and again only if it changes or if a compaction or revert removed it.
 - **Automatic triage**. After the first turn of a development request, Jevstice registers the task by itself in the background, so requirements, plan review and the completion review have a task to bind to. A later `jev_triage` reports the registered task without judging again.
 - **Subagents stay clean**. A session with a parent session (a subagent) gets no `jev_*` tools, no Jev guidance and no automatic triage. Its changes still count: they make its parent's earlier evidence stale.
-- **Observation**. `shell`, `write`, `edit`, `patch`, `read` and `webfetch` results are recorded as execution, code and source evidence for acceptance and fact-checks. A command that exits with an error code or is killed is recorded as failed. With an approved plan, consequential calls get background action checks.
+- **Observation**. `shell`, `write`, `edit`, `patch` and `read` results are recorded as execution, code and source evidence for acceptance and fact-checks. So are web pages, whether they come from `webfetch` (OpenCode 2.6), from `fetch()` in a Code Mode script (2.7 has no `webfetch`) or from an MCP tool that was given a URL. A page that a script fetched can only be quoted from what the script returned. A command that exits with an error code or is killed is recorded as failed. With an approved plan, consequential calls get background action checks.
 - **Stale evidence**. After a change, earlier verification evidence no longer counts. A change is an edit, a command that may write files, a subagent's change, or the start of a command in the background. A session revert drops all evidence. Tools that only read change nothing. A tool Jevstice doesn't know, such as an MCP tool, counts as a change unless its name says it only reads (`get_issue`), or it declares itself read-only and its name doesn't say otherwise.
 
 ### How OMP concepts map to OpenCode V2
@@ -114,9 +114,9 @@ If the key is missing or rejected, checks report `unavailable`. Work continues.
 | `sendMessage` (owner-only) | the `jevstice` RPC `notice` event, and an `experimental.step` message tagged `metadata.jevstice = "owner-only"`, which is removed from every model request |
 | `local://NAME` session artifact | `.opencode/jev/local/NAME` in the project |
 
-The bridge adds two events that OMP doesn't have: `workspace_change`, when a subagent or a command in the background may change files, and `session_revert`, for OpenCode's `session.revert.committed`.
+The bridge adds three events that OMP doesn't have: `workspace_change`, when a subagent or a command in the background may change files, `web_fetch`, when a Code Mode script or an MCP tool returned text from web pages, and `session_revert`, for OpenCode's `session.revert.committed`.
 
-OpenCode tool names are translated for the upstream classifiers: `shell` becomes `bash`, `patch` becomes `edit`, `webfetch` becomes `read` of a URL, `websearch` becomes `web_search`, and `subagent` becomes `task`. Code Mode's `execute` is skipped because the calls inside it run their own hooks.
+OpenCode tool names are translated for the upstream classifiers: `shell` becomes `bash`, `patch` becomes `edit`, `webfetch` becomes `read` of a URL, `websearch` becomes `web_search`, and `subagent` becomes `task`. The tools that a Code Mode script calls run their own hooks, so of `execute` itself only the pages it fetched are used.
 
 ## Configuration
 
@@ -187,7 +187,7 @@ bun test           # unit, controller, Gherkin scenarios and the OpenCode bridge
 bun run typecheck
 ```
 
-`src/opencode.ts` (bridge), `src/schema.ts` (JSON Schema builder), `src/opencodeJudge.ts`, `src/index.ts`, `src/rpc.ts`, `src/tui.tsx` and `src/sidebar.ts` (TUI part) are new. `src/presentation.ts` also gains the plain verdict line used by the bridge. Everything else under `src/` is vendored from upstream Jevstice 2.5.0 (commit `e435f84`) with small edits: paths, guidance text, read-only OpenCode tool names and the name rule for unknown tools (`src/gates.ts`), the `workspace_change` and `session_revert` events (`src/controller.ts`), citations split between equivalent items (`src/activities.ts`), `node:fs` instead of `Bun.file`, and a session-bound `sendMessage`.
+`src/opencode.ts` (bridge), `src/schema.ts` (JSON Schema builder), `src/opencodeJudge.ts`, `src/index.ts`, `src/rpc.ts`, `src/tui.tsx` and `src/sidebar.ts` (TUI part) are new. `src/presentation.ts` also gains the plain verdict line used by the bridge. Everything else under `src/` is vendored from upstream Jevstice 2.5.0 (commit `e435f84`) with small edits: paths, guidance text, read-only OpenCode tool names and the name rule for unknown tools (`src/gates.ts`), the `workspace_change`, `web_fetch` and `session_revert` events (`src/controller.ts`), sources cited by another path or read in parts (`src/sources.ts`), citations split between equivalent items (`src/activities.ts`), `node:fs` instead of `Bun.file`, and a session-bound `sendMessage`.
 
 ## License
 

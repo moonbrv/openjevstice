@@ -16,6 +16,7 @@ import {
 	toolResultEvent,
 	toolText,
 } from "./helpers.js";
+import { MAX_SOURCES } from "../src/sources.js";
 import { asRecord } from "../src/types.js";
 
 const request = "Research whether this greenhouse trial establishes year-round water savings.";
@@ -248,7 +249,7 @@ test("fact-check sources survive a continuation, not an unrelated objective", as
 	expect((await verify())["claims"]).toMatchObject([{ verdict: "unverified_excerpt" }]);
 });
 
-test.each(["empty read", "failed read", "32 newer sources", "unrelated read"])(
+test.each(["empty read", "failed read", "too many newer sources", "unrelated read"])(
 	"a registered continuation keeps only current evidence after %s",
 	async mode => {
 		const judge = answeringJudge({
@@ -295,7 +296,7 @@ test.each(["empty read", "failed read", "32 newer sources", "unrelated read"])(
 				ctx,
 			);
 		} else {
-			for (const i of Array(32).keys()) {
+			for (const i of Array(MAX_SOURCES).keys()) {
 				await pi.emit(
 					"tool_result",
 					toolResultEvent("read", { path: `trial/source-${i}.txt` }, `New reading ${i}`),

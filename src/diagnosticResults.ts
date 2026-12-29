@@ -1,18 +1,12 @@
-import type { FactSource } from "./factCheck.js";
+import {
+	findSource,
+	includesQuote,
+	sourceDigest,
+	type EvidenceScope,
+	type FactSource,
+} from "./sources.js";
 import { diagnosticKind, sha256, type DiagnosticKind } from "./state.js";
 import { asRecord, type ToolOutcome } from "./types.js";
-
-export interface LocalEvidenceFile {
-	path: string;
-	identity: string | null | undefined;
-}
-
-export type ObservedFactSource = FactSource & { localFile?: LocalEvidenceFile };
-
-export interface EvidenceScope {
-	objective: string;
-	sources: Map<string, ObservedFactSource>;
-}
 
 export type VerifyObserved = (source: string, quote: string, whole?: boolean) => boolean;
 
@@ -83,27 +77,15 @@ interface DiagnosticResult {
 	result: ToolOutcome;
 }
 
-const digestCache = new WeakMap<FactSource, string>();
-const digestOf = (source: FactSource | undefined): string => {
-	if (source === undefined) return "absent";
-	let digest = digestCache.get(source);
-	if (digest === undefined) {
-		digest = sha256(
-			`${source.kind}\0${source.whole === true ? "whole" : "excerpt"}\0${source.text}`,
-		);
-		digestCache.set(source, digest);
-	}
-	return digest;
-};
-
-export function createDiagnosticResults(): DiagnosticResults {
+/** `directory` is what a relative path in a citation starts from. */
+export function createDiagnosticResults(directory = process.cwd()): DiagnosticResults {
 	const rows: DiagnosticResult[] = [];
 	const byId = new Map<string, DiagnosticResult>();
 	const sameScope = (row: DiagnosticResult, binding: DiagnosticBinding): boolean =>
 		row.binding.scope === binding.scope && row.binding.objective === binding.objective;
 	const sourcesCurrent = (row: DiagnosticResult, binding: DiagnosticBinding): boolean => {
 		for (const [source, digest] of row.sources)
-			if (digestOf(binding.scope?.sources.get(source)) !== digest) return false;
+			if (sourceDigest(binding.scope, source, directory) !== digest) return false;
 		return true;
 	};
 	const repeatedConsult = (row: DiagnosticResult): boolean =>
@@ -186,15 +168,15 @@ export function createDiagnosticResults(): DiagnosticResults {
 			const sources = new Map<string, string>();
 			const prior = new Set<string>();
 			const observe = (source: string): FactSource | undefined => {
-				const found = binding.scope?.sources.get(source);
-				if (!sources.has(source)) sources.set(source, digestOf(found));
-				return found;
+				if (!sources.has(source))
+					sources.set(source, sourceDigest(binding.scope, source, directory));
+				return findSource(binding.scope, source, directory);
 			};
 			const verify: VerifyObserved = (source, quote, whole) => {
 				const observed = observe(source);
 				if (observed === undefined) return false;
 				if (whole) return observed.whole === true && observed.text === quote;
-				return observed.text.includes(quote);
+				return includesQuote(observed.text, quote);
 			};
 			const priorFact = (artifact: string, claim: string): PriorFact | undefined => {
 				const subject = sha256(artifact);
@@ -277,7 +259,7 @@ export function createDiagnosticResults(): DiagnosticResults {
 					binding.objective === active.objective &&
 					binding.revision === active.revision &&
 					[...sources].every(
-						([source, digest]) => digestOf(active.scope?.sources.get(source)) === digest,
+						([source, digest]) => sourceDigest(active.scope, source, directory) === digest,
 					),
 				record(
 					tool: string,

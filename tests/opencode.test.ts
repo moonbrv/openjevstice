@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { EventEmitter, on } from "node:events";
 import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createJevController } from "../src/controller.js";
 import { createOpenCodeHost } from "../src/opencode.js";
@@ -20,7 +20,13 @@ type Fn = (...args: any[]) => any;
 type Metadata = Record<string, unknown>;
 type StepMessage = { text: string; description?: string; metadata?: Metadata };
 type Message = { role: string; content: { type: string; text: string }[]; metadata?: Metadata };
-type Result = { content?: unknown; metadata?: Metadata; error?: string; info?: unknown };
+type Result = {
+	content?: unknown;
+	output?: unknown;
+	metadata?: Metadata;
+	error?: string;
+	info?: unknown;
+};
 
 async function bridge(parents: Record<string, string> = {}, options: { sidebar?: boolean } = {}) {
 	const directory = await mkdtemp(join(tmpdir(), "jev-opencode-"));
@@ -84,8 +90,12 @@ async function bridge(parents: Record<string, string> = {}, options: { sidebar?:
 	const { judge, calls } = answeringJudge({
 		triage: { probability: 0.95 },
 		needs_development: { probability: 0.95 },
-		coverage: { probability: 0.95 },
+		coverage: { label: "complete", probability: 0.95 },
 		item_1: { label: "supported", probability: 0.95 },
+		objective: { label: "answered" },
+		fact_0: { label: "supported" },
+		relevance_0: { label: "relevant" },
+		section_0: { label: "relevant" },
 		requirement_1: { label: "observed" },
 		requirement_1_execution: { label: "evidence_1" },
 		requirement_1_code: { label: "not_needed" },
@@ -105,6 +115,7 @@ async function bridge(parents: Record<string, string> = {}, options: { sidebar?:
 		},
 		config: boundaryConfig(),
 		zod: host.zod,
+		directory,
 	}).register(host);
 	await host.activate();
 	const sessionID = "ses_1";
@@ -163,7 +174,7 @@ async function bridge(parents: Record<string, string> = {}, options: { sidebar?:
 		hook("session.experimental.idle", { sessionID: id, background: running });
 	/** One tool call through both tool hooks. */
 	const tool = async (name: string, input: unknown, result: Result = {}, id = sessionID) => {
-		const { content = "ok", metadata, error, info } = result;
+		const { content = "ok", output, metadata, error, info } = result;
 		const base = { tool: name, input, id: `call-${Math.random()}`, info, sessionID: id };
 		await hook("tool.execute.before", deepFreeze({ ...base }));
 		await hook(
@@ -171,7 +182,7 @@ async function bridge(parents: Record<string, string> = {}, options: { sidebar?:
 			deepFreeze({
 				...base,
 				...(error === undefined
-					? { status: "completed", result: { content, metadata } }
+					? { status: "completed", result: { content, output, metadata } }
 					: { status: "error", error: { message: error } }),
 			}),
 		);
@@ -195,6 +206,47 @@ async function bridge(parents: Record<string, string> = {}, options: { sidebar?:
 	/** The evidence an acceptance check has now. */
 	const evidence = async (): Promise<string[]> =>
 		(await acceptance()).includes("carry no execution or code evidence") ? [] : reviews().at(-1)!;
+	/** What kind of source a fact check found each quote in, or `unverified excerpt`. */
+	const cite = async (...refs: [source: string, quote: string][]): Promise<string[]> => {
+		const statement = "The dashboard has a legend.";
+		const { content } = await call("jev_fact_check", {
+			artifact: statement,
+			claims: [{ statement, evidence: refs.map(([source, quote]) => ({ source, quote })) }],
+		});
+		return Array.from(content.matchAll(/^  (.+?): /gmu), match => match[1]!);
+	};
+	/** One page of a file, as OpenCode's `read` returns it: exact text, and numbered lines for the model. */
+	const read = (path: string, text: string, offset = 1, next?: number, id = sessionID) =>
+		tool(
+			"read",
+			{ path, ...(offset === 1 && next === undefined ? {} : { offset }) },
+			{
+				output: { type: "text", offset, content: text, ...(next === undefined ? {} : { next }) },
+				content: [
+					`Read file ${path}`,
+					...text.split("\n").map((line, index) => `${offset + index}: ${line}`),
+				].join("\n"),
+				metadata: { truncated: next !== undefined },
+			},
+			id,
+		);
+	/** A finished Code Mode script: what it returned, and a row for each request it made. */
+	const script = (text: string, requests: Metadata[], metadata: Metadata = {}) =>
+		tool(
+			"execute",
+			{ code: "return await (await fetch(url)).text()" },
+			{
+				content: [{ type: "text", text }],
+				metadata: {
+					toolCalls: requests.map(({ name = "fetch", status = "completed", ...input }) => ({
+						tool: name,
+						status,
+						input: { method: "GET", ...input },
+					})),
+					...metadata,
+				},
+			},
+		);
 	/** A command whose call returned while it still runs. */
 	const background = (command: string, shellID: string, input: Metadata = {}, id = sessionID) =>
 		tool(
@@ -239,6 +291,9 @@ async function bridge(parents: Record<string, string> = {}, options: { sidebar?:
 		reviews,
 		acceptance,
 		evidence,
+		cite,
+		read,
+		script,
 		background,
 		end,
 		cancel,
@@ -933,5 +988,169 @@ describe("OpenCode bridge evidence", () => {
 		const { added } = await step();
 		expect(added).toHaveLength(1);
 		expect(added[0]!.text).toContain("Jev result: result-2\n");
+	});
+});
+
+describe("OpenCode bridge sources", () => {
+	const legend = "export const legend = {\n\tposition: 'top',\n};";
+	const page = "https://example.com/docs";
+	const local = "local material";
+	const unverified = "unverified excerpt";
+
+	test("a quote over several lines of a file is found without OpenCode's line numbers", async () => {
+		const { prompt, read, cite } = await bridge();
+		await prompt("Implement a coverage dashboard");
+		await read("legend.ts", legend);
+		expect(await cite(["legend.ts", legend], ["legend.ts", "1: export const"])).toEqual([
+			local,
+			unverified,
+		]);
+	});
+
+	test("a file can be cited by its relative or absolute path, with or without the lines", async () => {
+		const { prompt, read, cite, directory } = await bridge();
+		await prompt("Implement a coverage dashboard");
+		await read("src/legend.ts", legend);
+		const full = join(directory, "src/legend.ts");
+		for (const source of ["src/legend.ts", "./src/legend.ts", full, `${full}:1-3`])
+			expect(await cite([source, legend])).toEqual([local]);
+		expect(await cite(["legend.ts", legend])).toEqual([unverified]);
+		await read("~/notes.md", "At home");
+		expect(await cite([join(homedir(), "notes.md"), "At home"])).toEqual([local]);
+	});
+
+	test("reading another part of a file keeps the parts read before", async () => {
+		const { prompt, read, cite } = await bridge();
+		await prompt("Implement a coverage dashboard");
+		await read("legend.ts", "first", 1, 2);
+		await read("legend.ts", "second\nthird", 2);
+		expect(
+			await cite(
+				["legend.ts", "first"],
+				["legend.ts", "second\nthird"],
+				["legend.ts", "first\nsecond"],
+			),
+		).toEqual([local, local, unverified]);
+	});
+
+	test("a file that changed since loses every part read before", async () => {
+		const { prompt, read, cite, directory } = await bridge();
+		await prompt("Implement a coverage dashboard");
+		const path = join(directory, "legend.ts");
+		await Bun.write(path, "first\nsecond");
+		await read(path, "first", 1, 2);
+		// Not a change the bridge sees, such as one made in an editor.
+		await Bun.write(path, "changed\nsecond\nthird");
+		await read(path, "second\nthird", 2);
+		expect(await cite([path, "first"], [path, "second\nthird"])).toEqual([unverified, local]);
+	});
+
+	test.each([
+		["legend.ts", "legend.ts"],
+		[".opencode/jev/local/PLAN.md", "local://PLAN.md"],
+	])("writing %s again drops every part read of it", async (path, source) => {
+		const { prompt, read, tool, cite } = await bridge();
+		await prompt("Implement a coverage dashboard");
+		await read(path, "first", 1, 2);
+		await read(path, "second", 2);
+		expect(await cite([source, "first"], [source, "second"])).toEqual([local, local]);
+		await tool("write", { path, content: "new" });
+		expect(await cite([source, "first"], [source, "second"])).toEqual([unverified, unverified]);
+	});
+
+	test("jev_todo takes a TODO file that was read whole, and not a part of one", async () => {
+		const { prompt, read, call } = await bridge();
+		await prompt("Implement a coverage dashboard");
+		const todo = JSON.stringify({ version: 1, plan: { source: "PLAN.md", quote: "Legend" } });
+		const resume = async () =>
+			(await call("jev_todo", { action: "resume", source: "TODO.md" })).content;
+		const missing = "the current whole project TODO artifact";
+		await read("TODO.md", todo.slice(0, 20), 1, 2);
+		expect(await resume()).toContain(missing);
+		await read("TODO.md", todo);
+		expect(await resume()).not.toContain(missing);
+	});
+
+	test("a page a script fetched can be cited by what the scripts returned of it", async () => {
+		const { prompt, script, cite } = await bridge();
+		await prompt("Implement a coverage dashboard");
+		const quote = 'Set "legend"\nto top.';
+		await script("The legend is optional.", [{ url: `${page}#legend` }]);
+		await script(JSON.stringify({ quote }), [{ url: page }]);
+		expect(
+			await cite([page, "The legend is optional."], [page, quote], [page, "It is required."]),
+		).toEqual([
+			"script output from a public document",
+			"script output from a public document",
+			unverified,
+		]);
+	});
+
+	test("text of several pages isn't presented as the text of one", async () => {
+		const { prompt, script, tool, cite } = await bridge();
+		await prompt("Implement a coverage dashboard");
+		const other = "https://example.org/";
+		await script("The legend is optional.", [{ url: page }, { url: other }]);
+		const several = "output from several public documents";
+		expect(await cite([page, "optional"], [other, "optional"])).toEqual([several, several]);
+		await tool("exa_web_fetch_exa", { urls: [page] }, { content: "The legend is optional." });
+		expect(await cite([page, "optional"])).toEqual([several]);
+	});
+
+	test.each<[string, Metadata, Metadata]>([
+		["a failed script", { url: page }, { error: true }],
+		["a script that still runs", { url: page }, { toolCalls: undefined, jobID: "job_1" }],
+		["a request that failed", { url: page, status: "error" }, {}],
+		["a request that sends data", { url: page, method: "POST" }, {}],
+		["another tool's call", { url: page, name: "github.fetch" }, {}],
+	])("the output of %s is no page text", async (_name, request, metadata) => {
+		const { prompt, script, cite } = await bridge();
+		await prompt("Implement a coverage dashboard");
+		await script("The legend is optional.", [request], metadata);
+		expect(await cite([page, "The legend is optional."])).toEqual([unverified]);
+	});
+
+	const readOnly = { options: { codemode: { idempotent: true } } };
+	test.each([
+		["exa_web_fetch_exa", { urls: [page] }, undefined, "public document"],
+		["firecrawl_scrape", { url: page }, readOnly, "public document"],
+		["browser_open", { url: page }, undefined, unverified],
+	])("a page given to %s is a source only if the tool reads", async (name, input, info, kind) => {
+		const { prompt, tool, cite } = await bridge();
+		await prompt("Implement a coverage dashboard");
+		await tool(name, input, { content: "The legend is optional.", info });
+		expect(await cite([page, "The legend is optional."])).toEqual([kind]);
+	});
+
+	type Bridge = Awaited<ReturnType<typeof bridge>>;
+	test.each<[number, string, (host: Bridge) => Promise<void>]>([
+		[1, "webfetch", ({ tool }) => tool("webfetch", { url: page }, { content: "Docs" })],
+		[1, "a script's fetch", ({ script }) => script("Docs", [{ url: page }])],
+		[1, "curl", ({ shell }) => shell(`curl -s ${page}`, "Docs")],
+		[
+			0,
+			"a script's fetch of a local server",
+			({ script }) => script("Docs", [{ url: "http://localhost:3000/" }]),
+		],
+		[0, "curl of a local server", ({ shell }) => shell("curl -s http://127.0.0.1:3000/api", "{}")],
+		[
+			0,
+			"curl of a local server without a scheme",
+			({ shell }) => shell("curl localhost:3000", "{}"),
+		],
+		[0, "an MCP tool's URL", ({ tool }) => tool("figma_get_design", { url: page })],
+	])("%d fact-check reminder after %s", async (reminders, _name, act) => {
+		const host = await bridge();
+		await host.prompt("Implement a coverage dashboard");
+		await act(host);
+		await host.idle();
+		expect(host.synthetic).toHaveLength(reminders);
+	});
+
+	test("a local server's page can still be cited", async () => {
+		const { prompt, script, cite } = await bridge();
+		await prompt("Implement a coverage dashboard");
+		await script("<h1>Coverage</h1>", [{ url: "http://localhost:3000/" }]);
+		expect(await cite(["http://localhost:3000", "<h1>Coverage</h1>"])).toEqual([local]);
 	});
 });

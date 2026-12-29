@@ -18,8 +18,9 @@
  * | `session_stop`       | `session.hook("experimental.idle")`                         |
  * | `session_shutdown`   | `session.deleted` event                                     |
  *
- * Two more events exist only here: `workspace_change` (a subagent, or a command that starts running in
- * the background, may change files) and `session_revert` (`session.revert.committed`).
+ * Three more events exist only here: `workspace_change` (a subagent, or a command that starts running in
+ * the background, may change files), `web_fetch` (a Code Mode script or an MCP tool returned text from
+ * web pages) and `session_revert` (`session.revert.committed`).
  *
  * A command in the background has no result yet when its call returns. OpenCode reports the end in a
  * message, read from the `session.inbox.enqueued` event. One the agent sent there itself then becomes
@@ -32,12 +33,13 @@
  *
  * OpenCode tool names and arguments are translated to the vocabulary the classifiers in `gates.ts`
  * read (`shell` -> `bash`, `patch` -> `edit`, `webfetch` -> `read` of a URL, `subagent` -> `task`).
- * Jev never blocks a call: the hooks only observe.
+ * OpenCode 2.7 has no `webfetch`: scripts call `fetch()` instead, which only the rows in the metadata of
+ * `execute` show. Jev never blocks a call: the hooks only observe.
  *
  * A session with a `parentID` is a subagent: the host context reports `agent.kind = "sub"`, the
  * `jev_*` tools are removed from its requests and it receives no Jev guidance.
  */
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import type { Plugin } from "@opencode/plugin";
 import type { PiApi, PiToolDefinition, SchemaBuilder } from "./controller.js";
 import { isConsequentialMutation, namesChange } from "./gates.js";
@@ -51,6 +53,7 @@ import {
 	type SidebarEvent,
 } from "./rpc.js";
 import { jsonSchemaBuilder, toJsonSchema } from "./schema.js";
+import { absolutePath } from "./sources.js";
 import { asRecord } from "./types.js";
 
 type Context = Parameters<Plugin.Plugin["setup"]>[0];
@@ -177,6 +180,65 @@ const patchPaths = (patch: string): string[] =>
 		patch.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gmu),
 		match => match[1]!.trim(),
 	);
+
+/** The lines a `read` asks for, as OMP writes them after the path. Each part is a source of its own. */
+const lineRange = ({ offset, limit }: Record<string, unknown>): string => {
+	if (typeof offset !== "number" && typeof limit !== "number") return "";
+	return `:${typeof offset === "number" ? offset : 1}${typeof limit === "number" ? `+${limit}` : "-"}`;
+};
+
+/** The exact text a `read` returned. What the model sees has a header and line numbers in it. */
+const fileText = (output: unknown): { text: string; whole: boolean } | undefined => {
+	const page = asRecord(output);
+	const text = page?.["content"];
+	return page?.["type"] === "text" && typeof text === "string" && text.length > 0
+		? { text, whole: page["offset"] === 1 && page["next"] === undefined }
+		: undefined;
+};
+
+const webPages = (values: unknown[]): string[] =>
+	values.filter((url): url is string => typeof url === "string" && /^https?:\/\//iu.test(url));
+
+/** The pages a Code Mode script read with `fetch()`, which has no tool hook of its own. */
+const fetchedPages = (metadata: Record<string, unknown>): string[] => {
+	const calls = metadata["toolCalls"];
+	// A failed script returns its error instead of what it read.
+	if (!Array.isArray(calls) || metadata["error"] === true) return [];
+	return webPages(
+		calls.map(entry => {
+			const call = asRecord(entry);
+			const request = asRecord(call?.["input"]);
+			const read =
+				call?.["tool"] === "fetch" &&
+				call["status"] === "completed" &&
+				request?.["method"] === "GET";
+			return read ? request["url"] : undefined;
+		}),
+	);
+};
+
+/**
+ * Whether a tool only reads, by its name or because it says so. OpenCode marks a tool that is safe to
+ * repeat. That covers every MCP tool that declares itself read-only, and some writes, so the tool's
+ * name must not say it changes something.
+ */
+const onlyReads = (tool: string, input: unknown, info: unknown): boolean =>
+	!isConsequentialMutation(tool, input) ||
+	(asRecord(asRecord(asRecord(info)?.["options"])?.["codemode"])?.["idempotent"] === true &&
+		!namesChange(tool));
+
+/** The pages a call returned text from, besides a `webfetch`, which is a `read` to the controller. */
+const pagesOf = (
+	tool: string,
+	input: unknown,
+	info: unknown,
+	metadata: Record<string, unknown>,
+): string[] => {
+	if (tool === "execute") return fetchedPages(metadata);
+	const args = asRecord(input);
+	const urls = webPages([args?.["url"], args?.["urls"]].flat());
+	return urls.length > 0 && tool !== "webfetch" && onlyReads(tool, input, info) ? urls : [];
+};
 
 /** OpenCode returns a failed command as a completed call; only the metadata tells how it ended. */
 const commandFailed = (metadata: Record<string, unknown>): boolean =>
@@ -372,11 +434,9 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 		);
 	};
 
-	const absolute = (path: string): string => (isAbsolute(path) ? path : resolve(directory, path));
-
 	/** A path inside `.opencode/jev/local` is the session artifact `local://NAME`, not a project file. */
 	const artifactTarget = (path: string): string => {
-		const full = absolute(path);
+		const full = absolutePath(path, directory);
 		const name = relative(localDir, full);
 		return name.length > 0 && !name.startsWith("..") && !isAbsolute(name) && !name.includes(sep)
 			? `local://${name}`
@@ -406,16 +466,11 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 			typeof path === "string" && path.length > 0
 				? { tool, input: { ...args, path: artifactTarget(path) } }
 				: { tool, input: args };
-		// OpenCode marks a tool that is safe to repeat. That covers every MCP tool that declares itself
-		// read-only, and some writes, so the tool's name must not say it changes something.
-		const codemode = asRecord(asRecord(asRecord(info)?.["options"])?.["codemode"]);
-		if (
-			codemode?.["idempotent"] === true &&
-			!namesChange(tool) &&
-			isConsequentialMutation(tool, call.input)
-		)
-			return undefined;
-		return call;
+		if (tool === "read" && typeof call.input["path"] === "string")
+			call.input["path"] += lineRange(args);
+		return isConsequentialMutation(tool, call.input) && onlyReads(tool, call.input, info)
+			? undefined
+			: call;
 	};
 
 	/**
@@ -746,12 +801,19 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 					);
 				}),
 				await ctx.tool.hook("execute.after", async event => {
+					const { sessionID } = event;
+					const metadata = event.status === "error" ? {} : (asRecord(event.result.metadata) ?? {});
+					const pages = pagesOf(event.tool, event.input, event.info, metadata);
+					if (event.status !== "error" && pages.length > 0) {
+						await ensureSession(sessionID);
+						const text = contentText(event.result.content);
+						const script = event.tool === "execute";
+						await emit("web_fetch", { urls: pages, text, script }, sessionID);
+					}
 					const call = translate(event.tool, event.input, event.info);
 					if (call === undefined) return;
-					const { sessionID } = event;
 					await ensureSession(sessionID);
 					await reportChange(sessionID, call);
-					const metadata = event.status === "error" ? {} : (asRecord(event.result.metadata) ?? {});
 					const shellID = metadata["shellID"];
 					const running =
 						call.tool === "bash" && metadata["status"] === "running" && typeof shellID === "string";
@@ -761,10 +823,15 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 						// Nothing is known about it yet. Its notice brings the result.
 						if (!awaited) return;
 					}
+					const file =
+						call.tool === "read" && event.status !== "error"
+							? fileText(event.result.output)
+							: undefined;
 					const text =
 						event.status === "error"
 							? event.error.message
-							: contentText(event.result.content) || JSON.stringify(event.result.output ?? "");
+							: (file?.text ??
+								(contentText(event.result.content) || JSON.stringify(event.result.output ?? "")));
 					const failed = call.tool === "bash" && commandFailed(metadata);
 					await emit(
 						"tool_result",
@@ -780,6 +847,7 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 									? { meta: { limits: { truncated: true } } }
 									: {}),
 								...(call.tool === "task" ? { changesReported: true } : {}),
+								...(file?.whole === true ? { wholeFile: true } : {}),
 							},
 						},
 						sessionID,
