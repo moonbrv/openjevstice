@@ -19,7 +19,16 @@ describe("OpenCode decision judge", () => {
 			return {
 				answers: [
 					{ type: "predicate", name: "yes", probability: 0.9 },
-					{ type: "choice", name: "pick", choice: "b", probabilities: [], confidence: 0.8 },
+					{
+						type: "choice",
+						name: "pick",
+						choice: "b",
+						probabilities: [
+							{ value: "a", probability: 0.1 },
+							{ value: "b", probability: 0.9 },
+						],
+						confidence: 0.8,
+					},
 					{ type: "score", name: "rate", score: 2, probabilities: [], confidence: 0.7 },
 				],
 				tokens: { input: 10, output: 2 },
@@ -36,7 +45,13 @@ describe("OpenCode decision judge", () => {
 			ok: true,
 			answers: [
 				{ name: "yes", mode: "noul", probability: 0.9, confidence: 0.9 },
-				{ name: "pick", mode: "choice", label: "b", confidence: 0.8 },
+				{
+					name: "pick",
+					mode: "choice",
+					label: "b",
+					probabilities: { a: 0.1, b: 0.9 },
+					confidence: 0.8,
+				},
 				{ name: "rate", mode: "score", score: 2, confidence: 0.7 },
 			],
 			usage: { inputTokens: 10, outputTokens: 2 },

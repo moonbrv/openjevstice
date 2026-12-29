@@ -87,6 +87,7 @@ describe("T1 - the judge adapter returns typed answers", () => {
 		expect(probabilityOf(outcome, "worth")).toBeCloseTo(0.93);
 		expect(saidTrue(outcome, "worth")).toBe(true);
 		expect(answerOf(outcome, "decision")?.confidence).toBeCloseTo(0.91);
+		expect(answerOf(outcome, "decision")?.probabilities).toEqual({ keep: 0.09, replace: 0.91 });
 		expect(outcome.ok ? outcome.usage : undefined).toEqual({ inputTokens: 120, outputTokens: 12 });
 	});
 
@@ -132,6 +133,7 @@ describe("T1 - the judge adapter returns typed answers", () => {
 			"label",
 			"mode",
 			"name",
+			"probabilities",
 		]);
 	});
 

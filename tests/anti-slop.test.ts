@@ -1445,6 +1445,19 @@ function requirementAnswers(
 	};
 }
 
+/** A citation the judge isn't sure of, with its share for each option. */
+const citation = (
+	label: string,
+	confidence: number,
+	...shares: [number, number, number, number]
+) => ({
+	label,
+	confidence,
+	probabilities: Object.fromEntries(
+		["evidence_1", "evidence_2", "none", "not_needed"].map((name, index) => [name, shares[index]!]),
+	),
+});
+
 describe("observedOutcome - one ordinary result check", () => {
 	const EXECUTION: Evidence = {
 		kind: "execution",
@@ -1504,6 +1517,35 @@ describe("observedOutcome - one ordinary result check", () => {
 		expect(outcome.details).toMatchObject({
 			approved: false,
 			missing: ["The tests run and pass."],
+		});
+	});
+
+	const RERUN: Evidence = {
+		...EXECUTION,
+		quote: "$ bun test tests/report.test.ts\n1 pass, 0 fail",
+	};
+	test.each([
+		["two runs of one test", citation("evidence_1", 0.36, 0.52, 0.47, 0.01, 0), "met"],
+		["two runs, with little doubt", citation("evidence_1", 0.29, 0.47, 0.47, 0.06, 0), "met"],
+		["a test run and not needed", citation("not_needed", 0.44, 0.36, 0.06, 0, 0.58), "met"],
+		["a test run and none", citation("evidence_1", 0.49, 0.62, 0, 0.38, 0), "unresolved"],
+		["all of them", citation("not_needed", 0.33, 0.35, 0.07, 0.08, 0.5), "unresolved"],
+		[
+			"alternatives the judge didn't weigh",
+			{ label: "evidence_1", confidence: 0.36 },
+			"unresolved",
+		],
+	])("a citation shared between %s", async (_name, shared, status) => {
+		const requirement = "The report renders the coverage.";
+		const state = observedState([requirement]);
+		const { deps } = depsFor({
+			...requirementAnswers("observed", "evidence_1", "evidence_3"),
+			requirement_1_execution: shared,
+		});
+		const outcome = await observedOutcome(deps, state, [EXECUTION, RERUN, CODE]);
+		expect(outcome.details).toMatchObject({
+			approved: status === "met",
+			requirements: [{ status, ...(status === "met" ? { execution: { id: "evidence_1" } } : {}) }],
 		});
 	});
 

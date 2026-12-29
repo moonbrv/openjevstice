@@ -65,11 +65,24 @@ const toDecision = (question: JudgeQuestion): DecisionQuestion => {
 	};
 };
 
+/** OpenCode lists the probability of each choice; TypeSafe names them. */
+const toProbabilities = (list: unknown): Record<string, unknown> | undefined =>
+	Array.isArray(list)
+		? Object.fromEntries(
+				list.map(asRecord).map(entry => [String(entry?.["value"]), entry?.["probability"]]),
+			)
+		: undefined;
+
 /** Re-shape one OpenCode decision answer as the TypeSafe answer `normalizeAnswers` reads. */
 const toEnvelopeAnswer = (answer: Record<string, unknown>): unknown => {
 	if (answer["type"] === "predicate") return { type: "noul", noul: answer["probability"] };
 	if (answer["type"] === "choice")
-		return { type: "choice", choice: answer["choice"], confidence: answer["confidence"] };
+		return {
+			type: "choice",
+			choice: answer["choice"],
+			confidence: answer["confidence"],
+			probabilities: toProbabilities(answer["probabilities"]),
+		};
 	if (answer["type"] === "score")
 		return { type: "score", score: answer["score"], confidence: answer["confidence"] };
 	return { type: "error" };
