@@ -5,13 +5,21 @@
  * Without it, only one line per notice appears in the transcript, with the next model step.
  *
  * With the server option `sidebar: true`, the server part also emits one `result` event per Jev
- * result, and this part lists them in the session sidebar. The section is added on the first event,
- * so with the option off (the default) the sidebar is unchanged. Nothing here reaches the model.
+ * result, and this part lists them in the session sidebar, each with what it found good or bad. The
+ * section is added on the first event, so with the option off (the default) the sidebar is unchanged.
+ * Nothing here reaches the model.
  */
 import { Plugin } from "@opencode/plugin/tui";
 import { createSignal, For, Show } from "solid-js";
 import { Jevstice, type Notice, type ResultEvent, type SidebarEvent } from "./rpc.js";
-import { addResult, countsRow, resultRow, setVisible, type SessionResults } from "./sidebar.js";
+import {
+	addResult,
+	countsRow,
+	pointRows,
+	resultRow,
+	setVisible,
+	type SessionResults,
+} from "./sidebar.js";
 
 /** Replies to an owner command; shown in full. Other notices are short warnings. */
 const REPLIES = new Set(["jev.status", "jev.mode", "jev.fact-check-status"]);
@@ -55,7 +63,23 @@ export default Plugin.define({
 							<text fg={context.theme.text.muted}>no checks yet</text>
 						</Show>
 						<For each={entry()?.results ?? []}>
-							{result => <text fg={color(result.tone)}>{resultRow(result)}</text>}
+							{result => (
+								<box flexDirection="column">
+									<text fg={color(result.tone)}>{resultRow(result)}</text>
+									<For each={pointRows(result)}>
+										{row => (
+											<box flexDirection="row" gap={1} paddingLeft={2}>
+												<text flexShrink={0} fg={color(row.tone)}>
+													{row.symbol}
+												</text>
+												<text flexGrow={1} wrapMode="word" fg={context.theme.text.muted}>
+													{row.text}
+												</text>
+											</box>
+										)}
+									</For>
+								</box>
+							)}
 						</For>
 					</box>
 				</Show>

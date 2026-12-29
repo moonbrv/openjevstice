@@ -121,7 +121,7 @@ const ANSI = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)
 // oxlint-disable-next-line no-control-regex -- strips terminal control sequences
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g;
 
-function sanitize(value: string): string {
+export function sanitize(value: string): string {
 	return value
 		.replace(/\r\n?/g, "\n")
 		.replace(ANSI, "")
@@ -143,7 +143,7 @@ function sanitizeBlock(value: string): string {
 		.trim();
 }
 
-function clip(value: string, limit: number): string {
+export function clip(value: string, limit: number): string {
 	const trimmed = value.trim();
 	if (trimmed.length <= limit) return trimmed;
 	const chars = [...trimmed];
