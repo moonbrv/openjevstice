@@ -53,7 +53,7 @@ const THREE_MODES = [DECISION, EFFORT, WORTH];
 describe("T1 - the judge adapter returns typed answers", () => {
 	test("FR-08: choice, score and boolean each return their typed answer with the reported confidence", async () => {
 		const { client, requests } = transportReturning({
-			model: "jev-latest",
+			model: "jev-1.16.0",
 			answers: {
 				decision: {
 					type: "choice",
@@ -92,7 +92,7 @@ describe("T1 - the judge adapter returns typed answers", () => {
 
 	test("FR-08: the submitted criteria reach the wire and no answer invents prose", async () => {
 		const { client, requests } = transportReturning({
-			model: "jev-latest",
+			model: "jev-1.16.0",
 			answers: {
 				decision: { type: "choice", choice: "keep", confidence: 0.9, probabilities: {} },
 				effort: { type: "score", score: 0, confidence: 0.9, probabilities: {}, legend: {} },
@@ -110,7 +110,7 @@ describe("T1 - the judge adapter returns typed answers", () => {
 			questions: Record<string, { type: string; instructions?: string; criteria?: unknown }>;
 		};
 
-		expect(sent.model).toBe(POLICY.defaultModel);
+		expect(sent.model).toBe("jev-1.16.0");
 		expect(sent.state).toBe("material");
 		expect(sent.questions["decision"]?.type).toBe("choice");
 		expect(sent.questions["decision"]?.criteria).toEqual({

@@ -2,7 +2,7 @@
 
 [Jevstice](https://github.com/veschin/jevstice) for **OpenCode V2**. It is a port of the oh-my-pi (OMP) extension by veschin.
 
-Jev (`jev-latest`, served by the TypeSafe API) is a typed decision judge. The executor submits decisions it can see: requirements, plans, search candidates, acceptance claims and single uncertain choices. Jev returns a typed verdict. Every verdict is a diagnostic record. Failed, inconclusive, unavailable and not checked are distinct results, and none of them blocks a tool call or the end of a turn. OpenCode's permission rules stay authoritative.
+Jev (`jev-1.16.0`, served by the TypeSafe API) is a typed decision judge. The executor submits decisions it can see: requirements, plans, search candidates, acceptance claims and single uncertain choices. Jev returns a typed verdict. Every verdict is a diagnostic record. Failed, inconclusive, unavailable and not checked are distinct results, and none of them blocks a tool call or the end of a turn. OpenCode's permission rules stay authoritative.
 
 ## Why use it
 
@@ -128,7 +128,7 @@ Plugin options are set in `opencode.json(c)`:
     {
       "package": "~/opencode-plugins/openjevstice",
       "options": {
-        "judge": "typesafe",   // default; or "providerID/modelID", e.g. "opencode/jev-1.13"
+        "judge": "typesafe",   // default; or "providerID/modelID", e.g. "opencode/jev-1.16"
         "codemode": false,     // true: list the tools in Code Mode (tools.jev.*) instead of directly
         "sidebar": false,      // true: list Jev results in the TUI sidebar (display only, no model tokens)
       },
@@ -137,7 +137,9 @@ Plugin options are set in `opencode.json(c)`:
 }
 ```
 
-`judge: "opencode/jev-1.13"` sends checks through `ctx.experimental.generate.decisions`, so no TypeSafe key is needed. That API is experimental, and this route has only been verified in unit tests, not against a live model.
+The default judge is a fixed version, `jev-1.16.0`. The confidence floors depend on the version, and an alias such as `jev-latest` can move to another one at any time.
+
+`judge: "opencode/jev-1.16"` sends checks through `ctx.experimental.generate.decisions`, so no TypeSafe key is needed. That API is experimental, and this route has only been verified in unit tests, not against a live model.
 
 Diagnostic preferences use the upstream file format. The project file `<project>/.opencode/jev.config.json` overrides the user file `~/.config/opencode/jev.config.json`:
 

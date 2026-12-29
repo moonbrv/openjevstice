@@ -9,7 +9,7 @@ const questions: JudgeQuestion[] = [
 ];
 
 const reply = (answers: unknown[]) =>
-	createOpenCodeJudge(async () => ({ answers }), "opencode/jev-1.13");
+	createOpenCodeJudge(async () => ({ answers }), "opencode/jev-1.16");
 
 describe("OpenCode decision judge", () => {
 	test("translates questions and reads typed answers", async () => {
@@ -24,9 +24,9 @@ describe("OpenCode decision judge", () => {
 				],
 				tokens: { input: 10, output: 2 },
 			};
-		}, "opencode/jev-1.13");
+		}, "opencode/jev-1.16");
 		const outcome = await judge({ task: "x" }, questions);
-		expect(request?.model).toEqual({ providerID: "opencode", id: "jev-1.13" });
+		expect(request?.model).toEqual({ providerID: "opencode", id: "jev-1.16" });
 		expect(request?.questions.map(question => question.type)).toEqual([
 			"predicate",
 			"choice",
@@ -55,7 +55,7 @@ describe("OpenCode decision judge", () => {
 		expect(unoffered.ok).toBe(false);
 		const failed = await createOpenCodeJudge(async () => {
 			throw new Error("offline");
-		}, "opencode/jev-1.13")(null, questions);
+		}, "opencode/jev-1.16")(null, questions);
 		expect(failed).toMatchObject({ ok: false, kind: "unavailable" });
 		expect(await createOpenCodeJudge(async () => ({}), "no-slash")(null, questions)).toMatchObject({
 			ok: false,
