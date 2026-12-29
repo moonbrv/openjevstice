@@ -19,6 +19,8 @@ describe("verdict line", () => {
 	test.each([
 		[{ approved: true }, "Passed", "success"],
 		[{ kind: "refusal", approved: false }, "Findings", "error"],
+		// A fact-check with a false claim says only this.
+		[{ kind: "defect" }, "Findings", "error"],
 		[{ kind: "unclear" }, "Inconclusive", "warning"],
 		[{ kind: "unavailable" }, "Unavailable", "warning"],
 		[{ kind: "invalid" }, "Invalid input", "warning"],

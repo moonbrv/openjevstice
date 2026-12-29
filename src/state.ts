@@ -176,6 +176,9 @@ export function diagnosticKind(outcome: ToolOutcome): DiagnosticKind {
 						confidence < POLICY.minConfidenceToApprove)
 				? "inconclusive"
 				: !outcome.ok ||
+					  // A host may hand on only the details, not whether the check passed.
+					  named === "defect" ||
+					  named === "refusal" ||
 					  details?.["approved"] === false ||
 					  details?.["verdict"] === "revise" ||
 					  details?.["blocked"] === true ||
