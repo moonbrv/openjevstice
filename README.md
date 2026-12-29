@@ -94,7 +94,15 @@ If the key is missing or rejected, checks report `unavailable`. Work continues.
 - **Automatic triage**. After the first turn of a development request, Jevstice registers the task by itself in the background, so requirements, plan review and the completion review have a task to bind to. A later `jev_triage` reports the registered task without judging again.
 - **Subagents stay clean**. A session with a parent session (a subagent) gets no `jev_*` tools, no Jev guidance and no automatic triage. Its changes still count: they make its parent's earlier evidence stale.
 - **Observation**. `shell`, `write`, `edit`, `patch` and `read` results are recorded as execution, code and source evidence for acceptance and fact-checks. So are web pages, whether they come from `webfetch` (OpenCode 2.6), from `fetch()` in a Code Mode script (2.7 has no `webfetch`) or from an MCP tool that was given a URL. A page that a script fetched can only be quoted from what the script returned. A command that exits with an error code or is killed is recorded as failed. With an approved plan, consequential calls get background action checks.
-- **Stale evidence**. After a change, earlier verification evidence no longer counts. A change is an edit, a command that may write files, a subagent's change, or the start of a command in the background. A session revert drops all evidence. Tools that only read change nothing. A tool Jevstice doesn't know, such as an MCP tool, counts as a change unless its name says it only reads (`get_issue`), or it declares itself read-only and its name doesn't say otherwise.
+- **Stale evidence**. After a change, earlier verification evidence no longer counts. A change is an edit, a command that changed a file, a subagent's change, or the start of a command in the background. A session revert drops all evidence. Tools that only read change nothing. A tool Jevstice doesn't know, such as an MCP tool, is treated like a command, unless its name says it only reads (`get_issue`), or it declares itself read-only and its name doesn't say otherwise.
+
+### How it knows that a command changed files
+
+Jevstice looks at the project's files before and after each command that may write some, and compares sizes and timestamps. It looks at the files Git tracks and at new ones that aren't ignored. So tests, a type check and lint can run one after another without making each other's results stale. A look took about 5 ms in this repository and about 100 ms with 20,000 files.
+
+- If it can't tell, such a command counts as a change. That is the case outside a Git repository, with a submodule or another repository inside the project, with more than 50,000 files, when a look takes more than a second (after three of those it stops looking), and for a command that runs outside the session's directory (`cd ../lib && make`, `make -C ../lib`).
+- Changes to ignored files, such as build output, go unnoticed. So do changes outside the repository by a command that runs inside the project, such as `npm --prefix ../lib install`.
+- A file that you or a dev server changed counts from the agent's next command on, because there is no extra look when acceptance runs. The same goes for a file that a Code Mode script writes itself, which needs OpenCode's unfinished `full_codemode` flag.
 
 ### How OMP concepts map to OpenCode V2
 
@@ -114,7 +122,7 @@ If the key is missing or rejected, checks report `unavailable`. Work continues.
 | `sendMessage` (owner-only) | the `jevstice` RPC `notice` event, and an `experimental.step` message tagged `metadata.jevstice = "owner-only"`, which is removed from every model request |
 | `local://NAME` session artifact | `.opencode/jev/local/NAME` in the project |
 
-The bridge adds three events that OMP doesn't have: `workspace_change`, when a subagent or a command in the background may change files, `web_fetch`, when a Code Mode script or an MCP tool returned text from web pages, and `session_revert`, for OpenCode's `session.revert.committed`.
+The bridge adds three events that OMP doesn't have: `workspace_change`, when files changed, or may change from now on, other than by a finished call of the session (a subagent, a command in the background, or you), `web_fetch`, when a Code Mode script or an MCP tool returned text from web pages, and `session_revert`, for OpenCode's `session.revert.committed`.
 
 OpenCode tool names are translated for the upstream classifiers: `shell` becomes `bash`, `patch` becomes `edit`, `webfetch` becomes `read` of a URL, `websearch` becomes `web_search`, and `subagent` becomes `task`. The tools that a Code Mode script calls run their own hooks, so of `execute` itself only the pages it fetched are used.
 
@@ -187,7 +195,7 @@ bun test           # unit, controller, Gherkin scenarios and the OpenCode bridge
 bun run typecheck
 ```
 
-`src/opencode.ts` (bridge), `src/schema.ts` (JSON Schema builder), `src/opencodeJudge.ts`, `src/index.ts`, `src/rpc.ts`, `src/tui.tsx` and `src/sidebar.ts` (TUI part) are new. `src/presentation.ts` also gains the plain verdict line used by the bridge. Everything else under `src/` is vendored from upstream Jevstice 2.5.0 (commit `e435f84`) with small edits: paths, guidance text, read-only OpenCode tool names and the name rule for unknown tools (`src/gates.ts`), the `workspace_change`, `web_fetch` and `session_revert` events (`src/controller.ts`), sources cited by another path or read in parts (`src/sources.ts`), citations split between equivalent items (`src/activities.ts`), `node:fs` instead of `Bun.file`, and a session-bound `sendMessage`.
+`src/opencode.ts` (bridge), `src/worktree.ts` (whether files changed), `src/schema.ts` (JSON Schema builder), `src/opencodeJudge.ts`, `src/index.ts`, `src/rpc.ts`, `src/tui.tsx` and `src/sidebar.ts` (TUI part) are new. `src/presentation.ts` also gains the plain verdict line used by the bridge. Everything else under `src/` is vendored from upstream Jevstice 2.5.0 (commit `e435f84`) with small edits: paths, guidance text, read-only OpenCode tool names and the name rule for unknown tools (`src/gates.ts`), the `workspace_change`, `web_fetch` and `session_revert` events and calls that changed no file (`src/controller.ts`), sources cited by another path or read in parts (`src/sources.ts`), citations split between equivalent items (`src/activities.ts`), `node:fs` instead of `Bun.file`, and a session-bound `sendMessage`.
 
 ## License
 

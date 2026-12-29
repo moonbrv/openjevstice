@@ -6,6 +6,7 @@ import {
 	answeringJudge,
 	blockReason,
 	boundaryConfig,
+	cleanProtocolAnswers,
 	fakeCtx,
 	fakePi,
 	fakeZod,
@@ -15,6 +16,7 @@ import {
 	toolDetails,
 	toolFailed,
 	toolResultEvent,
+	until,
 } from "./helpers.js";
 
 const controller = (judge: Judge) => {
@@ -192,5 +194,51 @@ describe("diagnostic-only execution", () => {
 	test("continuation is not an owner command because findings never grant or revoke permission", () => {
 		const pi = controller(answeringJudge({}).judge);
 		expect(pi.commands.has("jev-continue")).toBe(false);
+	});
+});
+
+describe("a published message", () => {
+	const body = "The release is available.";
+
+	test.each([
+		["changed no file", { filesChanged: false }],
+		["may have changed files", {}],
+	])("is matched with the review of its text when sending it %s", async (_name, details) => {
+		const outcomes: unknown[] = [];
+		const pi = controller(
+			answeringJudge({
+				...cleanProtocolAnswers(),
+				language_1: { probability: 0.05 },
+				meta_1: { probability: 0.05 },
+				relevance_1: { label: "serves", confidence: 0.95 },
+				claim_1: { label: "supported", confidence: 0.95 },
+				action: { label: "on_course", confidence: 0.95 },
+				external_delivery: { label: "delivers", confidence: 0.95 },
+			}).judge,
+		);
+		pi.api.appendEntry = (type, data) => {
+			if (type === "jev.diagnostic") outcomes.push(asRecord(data)?.["outcome"]);
+		};
+		const ctx = fakeCtx();
+		const prompt = "Create a GitHub issue";
+		await pi.emit("before_agent_start", { prompt, systemPrompt: [] }, ctx);
+		const command = "git log -1";
+		const quote = "chore: release 2.0";
+		await pi.emit("tool_call", toolCallEvent("bash", { command }), ctx);
+		await pi.emit("tool_result", toolResultEvent("bash", { command }, quote), ctx);
+		const claim = {
+			id: "available",
+			text: body,
+			kind: "fact",
+			evidence: [{ kind: "execution", quote, source: command, sourceClass: "primary" }],
+		};
+		const texts = { language: "en", register: "plain", purpose: "announcement", audience: "users" };
+		const review = { artifact: body, ...texts, rules: [], claims: [claim] };
+		await pi.callTool("jev_anti_slop", review, ctx);
+		await pi.emit("tool_call", toolCallEvent("send_email", { body }), ctx);
+		const sent = asRecord(toolResultEvent("send_email", { body }, "Sent"));
+		await pi.emit("tool_result", { ...sent, details }, ctx);
+		expect(await until(() => outcomes.length > 0)).toBe(true);
+		expect(asRecord(outcomes[0])?.["details"]).toMatchObject({ antiSlopDelivery: true });
 	});
 });
