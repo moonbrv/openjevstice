@@ -31,7 +31,7 @@ const SEARCH_DESCRIPTION =
 	"Select the relevant search candidate or none_relevant. Arguments: query, candidates (2+ {title?, url?, evidence, reason}). Below-floor selections are unusable.";
 
 const FACT_CHECK_DESCRIPTION =
-	"Verify factual assertions in research or draft text against opened sources. Arguments: artifact (exact text), claims ([{statement, quote? (omit when statement is verbatim), evidence: [{source, quote}]}]). Cite exact read paths, webfetch URLs, shell commands, or 'owner'; empty evidence when unsupported, empty claims only when assertion-free. Advisory only.";
+	"Verify factual assertions in research or draft text against opened sources. Arguments: artifact (exact text), claims ([{statement, quote? (omit when statement is verbatim), evidence: [{source, quote}]}]). Cite the exact file path, page URL, shell command, or 'owner'; empty evidence when unsupported, empty claims only when assertion-free. Advisory only.";
 
 const REQUIREMENTS_DESCRIPTION =
 	"Verify derived obligations against the captured owner objective (omit request in ordinary work). Arguments: items ([{text, source: short exact owner quote}]), candidateNeeds?, evidence?. Advisory only.";
@@ -504,7 +504,7 @@ export function createToolCatalog(z: SchemaBuilder): ToolCatalogEntry[] {
 			}),
 			example: {
 				action: "resume",
-				source: "TODO.md:raw",
+				source: "TODO.md",
 			},
 		},
 		{

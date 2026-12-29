@@ -1,4 +1,5 @@
 import { answerOf, type Judge, type JudgeQuestion } from "./judge.js";
+import { includesQuote, isPublicPage, type FactSource } from "./sources.js";
 import { recordJudgeCall, sha256, type JevState } from "./state.js";
 import { asRecord, POLICY, type ToolOutcome } from "./types.js";
 
@@ -79,26 +80,27 @@ export const requestsFactCheck = (text: string): boolean =>
 		text,
 	);
 
+/** Whether a command requests a page, and not only from a server on this machine, such as a dev server. */
+const requestsPublicPage = (command: string): boolean => {
+	if (!/(?:^|[\s;|&])(?:curl|wget)\s/u.test(command)) return false;
+	const urls = command.match(/https?:\/\/[^\s'"`;|&)]+/giu);
+	return urls === null
+		? !/(?:^|[\s'"])(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?:[:/\s'"]|$)/u.test(command)
+		: urls.some(isPublicPage);
+};
+
 export const isResearchTool = (tool: string, input: unknown): boolean => {
 	const data = asRecord(input);
+	const command = data?.["command"];
 	return (
 		/^(?:web_search|web_fetch|fetch_url|research)$/u.test(tool) ||
 		(tool === "read" &&
 			[data?.["path"], data?.["url"]].some(
-				value => typeof value === "string" && /^https?:\/\//iu.test(value),
+				value => typeof value === "string" && isPublicPage(value),
 			)) ||
-		(tool === "bash" &&
-			typeof data?.["command"] === "string" &&
-			/(?:^|[\s;|&])(curl|wget)\s/u.test(data["command"]))
+		(tool === "bash" && typeof command === "string" && requestsPublicPage(command))
 	);
 };
-
-type SourceKind = "public document" | "local material" | "observed execution" | "owner text";
-export interface FactSource {
-	kind: SourceKind;
-	text: string;
-	whole?: boolean;
-}
 
 const nonempty = (value: unknown, max: number): value is string =>
 	typeof value === "string" && value.length <= max && value.trim().length > 0;
@@ -143,7 +145,7 @@ export const factCheck = async (
 	const unique = new Set<string>();
 	const sameQuoteEvidence = new Map<
 		string,
-		{ source: string; quote: string; verified: boolean; kind: SourceKind | "unobserved" }
+		{ source: string; quote: string; verified: boolean; kind: FactSource["kind"] | "unobserved" }
 	>();
 	const dataLimit = 4 * POLICY.maxArtifactChars;
 	let chars = artifact.length + objective.length;
@@ -196,7 +198,7 @@ export const factCheck = async (
 				entry = {
 					source: locator,
 					quote: excerpt,
-					verified: source?.text.includes(excerpt) === true,
+					verified: source !== undefined && includesQuote(source.text, excerpt),
 					kind: source?.kind ?? "unobserved",
 				};
 				sameQuoteEvidence.set(key, entry);

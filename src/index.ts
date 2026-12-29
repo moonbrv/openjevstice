@@ -61,6 +61,7 @@ export default Plugin.define({
 			config: loadJevConfig({ cwd: directory }),
 			zod: host.zod,
 			context: createContextArchive(directory),
+			directory,
 		}).register(host);
 		const skill = bundledSkill();
 		const skillRegistration = await ctx.skill.transform(editor => {

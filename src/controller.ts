@@ -1,6 +1,5 @@
 /** Jev observes work and reports check coverage; only host/supervisor authority can stop effects. */
 import { readFileSync, statSync } from "node:fs";
-import { resolve } from "node:path";
 import {
 	acceptance,
 	actionCheck,
@@ -23,9 +22,6 @@ import {
 	createDiagnosticResults,
 	type DiagnosticBinding,
 	type DiagnosticResults,
-	type EvidenceScope,
-	type LocalEvidenceFile,
-	type ObservedFactSource,
 } from "./diagnosticResults.js";
 import { createToolCatalog, toolInstructions } from "./guidance.js";
 import { readLocalArtifact } from "./artifact.js";
@@ -33,6 +29,15 @@ import { factCheck, FACT_CHECK_GUIDANCE, isResearchTool, requestsFactCheck } fro
 import { isConsequentialMutation, isPublishingCommand, type GateVerdict } from "./gates.js";
 import { issueWork, type IssueWorkflow } from "./issueWork.js";
 import type { Judge } from "./judge.js";
+import {
+	absolutePath,
+	isPublicPage,
+	MAX_SOURCE_CHARS,
+	rememberSource,
+	subjectOf,
+	type EvidenceScope,
+	type LocalEvidenceFile,
+} from "./sources.js";
 import { todoWork } from "./todoWork.js";
 import {
 	messagePresentation,
@@ -158,6 +163,8 @@ interface ControllerDeps {
 	zod: SchemaBuilder;
 	autonomy?: ControllerRuntime;
 	context?: ContextArchive;
+	/** The project directory, which relative paths in tool calls and citations start from. */
+	directory?: string;
 }
 
 interface JevController {
@@ -190,6 +197,14 @@ interface Observations {
 	spills?: Map<string, symbol>;
 	version: number;
 	codeVersion: number;
+}
+/** What the host said about a source besides its text. */
+interface ReadReceipt {
+	/** False when the host cut the text. */
+	complete?: boolean;
+	/** The text is all of the file. */
+	wholeFile?: boolean;
+	localFile?: LocalEvidenceFile;
 }
 interface ResearchTurn {
 	scope: EvidenceScope;
@@ -410,6 +425,10 @@ function targetOf(input: unknown): string {
 
 const isFileEdit = (tool: string): boolean =>
 	tool === "write" || tool === "edit" || tool === "ast_edit";
+
+const MAX_LOCATOR_CHARS = 4096;
+/** So a crawl doesn't push out every other source. */
+const MAX_PAGES_PER_CALL = 32;
 const fileIdentity = (path: string): string | null | undefined => {
 	try {
 		const stat = statSync(path, { bigint: true, throwIfNoEntry: false });
@@ -420,9 +439,6 @@ const fileIdentity = (path: string): string | null | undefined => {
 		return undefined;
 	}
 };
-const isPublicLocator = (locator: string): boolean => /^https?:\/\//iu.test(locator);
-const localSourcePath = (locator: string): string =>
-	resolve(locator.replace(/:(?:raw|(?:raw:)?-?\d[\d,:+-]*(?::raw)?)$/u, ""));
 const readLocatorOf = (input: unknown): unknown => {
 	const args = asRecord(input);
 	const path = args?.["path"] ?? args?.["url"] ?? args?.["file_path"];
@@ -432,12 +448,16 @@ const readLocatorOf = (input: unknown): unknown => {
 		: path;
 };
 
-function editedPaths(tool: string, input: unknown): ReadonlySet<string> | undefined {
+function editedPaths(
+	tool: string,
+	input: unknown,
+	directory: string,
+): ReadonlySet<string> | undefined {
 	const args = asRecord(input);
 	const patch = args?.["input"];
 	const paths = new Set<string>();
 	const add = (path: unknown): void => {
-		if (typeof path === "string" && path.length > 0) paths.add(resolve(path));
+		if (typeof path === "string" && path.length > 0) paths.add(absolutePath(path, directory));
 	};
 	if (tool === "edit" && typeof patch === "string") {
 		// The receipt need not name the resolved destination of a rename.
@@ -515,15 +535,6 @@ const replayOutcome = (outcome: ToolOutcome): ToolOutcome => ({
 	...outcome,
 	details: { ...outcome.details, replayed: true },
 });
-const rememberSource = (
-	{ sources }: EvidenceScope,
-	locator: string,
-	evidence: ObservedFactSource,
-): void => {
-	sources.delete(locator);
-	sources.set(locator, evidence);
-	if (sources.size > 32) sources.delete(sources.keys().next().value!);
-};
 const setRecent = <K, T>(group: Map<K, T>, key: K, evidence: T): void => {
 	group.delete(key);
 	group.set(key, evidence);
@@ -563,6 +574,7 @@ const judgeModelFor = (ctx: unknown): string | undefined => {
 };
 
 export function createJevController(deps: ControllerDeps): JevController {
+	const directory = deps.directory ?? process.cwd();
 	const states = new Map<string, JevState>();
 	const disabledSessions = new Set<string>();
 	const ownerInputPending = new Set<string>();
@@ -623,7 +635,7 @@ export function createJevController(deps: ControllerDeps): JevController {
 	const resultsFor = (state: JevState): DiagnosticResults => {
 		const existing = diagnosticResults.get(state);
 		if (existing !== undefined) return existing;
-		const created = createDiagnosticResults();
+		const created = createDiagnosticResults(directory);
 		diagnosticResults.set(state, created);
 		return created;
 	};
@@ -636,11 +648,18 @@ export function createJevController(deps: ControllerDeps): JevController {
 		tool: string,
 		locator: unknown,
 		text: string,
-		complete = true,
-		localFile?: LocalEvidenceFile,
+		{ complete = true, wholeFile = false, localFile }: ReadReceipt = {},
 	): void => {
 		const turn = researchTurns.get(state);
-		if (turn === undefined || typeof locator !== "string" || locator.length > 4096) return;
+		if (turn === undefined || typeof locator !== "string" || locator.length > MAX_LOCATOR_CHARS)
+			return;
+		const subject = tool === "bash" ? undefined : subjectOf(locator, directory);
+		// Parts of an earlier version of the file don't belong to this one.
+		if (localFile !== undefined)
+			for (const scope of [turn.scope, turn.previous])
+				for (const [part, source] of scope?.sources ?? [])
+					if (source.subject === subject && source.localFile?.identity !== localFile.identity)
+						scope?.sources.delete(part);
 		if (!text.trim()) {
 			forgetSource(turn, locator);
 			return;
@@ -649,13 +668,19 @@ export function createJevController(deps: ControllerDeps): JevController {
 		const kind =
 			tool === "bash"
 				? "observed execution"
-				: isPublicLocator(locator)
+				: isPublicPage(locator)
 					? "public document"
 					: "local material";
 		const raw = locator.endsWith(":raw") && !/:-?\d[\d,:+-]*$/u.test(locator.slice(0, -4));
-		const limit = raw ? 256_000 : 64_000;
-		const whole = complete && text.length <= limit && (tool === "bash" || raw);
-		rememberSource(turn.scope, locator, { kind, text: text.slice(0, limit), whole, localFile });
+		const limit = raw ? 256_000 : MAX_SOURCE_CHARS;
+		const whole = complete && text.length <= limit && (tool === "bash" || raw || wholeFile);
+		rememberSource(turn.scope, locator, {
+			kind,
+			text: text.slice(0, limit),
+			whole,
+			subject,
+			localFile,
+		});
 	};
 	const invalidateFileEvidence = (
 		session: string,
@@ -677,7 +702,7 @@ export function createJevController(deps: ControllerDeps): JevController {
 			if (scope === undefined) return;
 			for (const [locator, evidence] of scope.sources) {
 				if (evidence.kind !== "local material" || locator.startsWith("git-rev://")) continue;
-				if (written === undefined || written.has(localSourcePath(locator))) {
+				if (written === undefined || written.has(subjectOf(locator, directory))) {
 					scope.sources.delete(locator);
 				}
 			}
@@ -1787,7 +1812,7 @@ export function createJevController(deps: ControllerDeps): JevController {
 							scope !== undefined &&
 							typeof locator === "string" &&
 							!/^[a-z][a-z\d+.-]*:\/\//iu.test(locator)
-								? localSourcePath(locator)
+								? subjectOf(locator, directory)
 								: undefined;
 						const read =
 							typeof locator !== "string"
@@ -2226,9 +2251,11 @@ export function createJevController(deps: ControllerDeps): JevController {
 						sourceRead !== undefined ||
 						started.codeVersion === codeVersionOf(state));
 				if (asyncReceipt === undefined) {
-					const fileEdit = deps.autonomy === undefined && consequential && isFileEdit(tool);
-					const paths = fileEdit ? editedPaths(tool, input) : undefined;
-					if (fileEdit) invalidateFileEvidence(session, state, paths);
+					const fileEdit = deps.autonomy === undefined && isFileEdit(tool);
+					const paths = fileEdit ? editedPaths(tool, input, directory) : undefined;
+					// A session artifact (`local://`) is no part of the work, but its old text is outdated too.
+					if (fileEdit && (consequential || paths !== undefined))
+						invalidateFileEvidence(session, state, paths);
 					if (consequential) {
 						// A host that reports a subagent's changes itself (`workspace_change`) marks the call that
 						// starts it: starting a subagent is work to check, but changes no file yet.
@@ -2308,14 +2335,11 @@ export function createJevController(deps: ControllerDeps): JevController {
 								)
 									? display["text"]
 									: excerptOfFullContent(content);
-							observeSource(
-								state,
-								tool,
-								locator,
-								succeeded ? (spill ?? text) : "",
-								!limited || spill !== null,
-								sourceFile,
-							);
+							observeSource(state, tool, locator, succeeded ? (spill ?? text) : "", {
+								complete: !limited || spill !== null,
+								wholeFile: details?.["wholeFile"] === true,
+								localFile: sourceFile,
+							});
 						}
 						if (tool === "bash" && limited)
 							content = spill ?? `${excerptOfFullContent(content)}\n[host output incomplete]`;
@@ -2375,6 +2399,40 @@ export function createJevController(deps: ControllerDeps): JevController {
 				if (!isConsequentialMutation(tool, change?.["input"])) return;
 				invalidateForeignEffect(session, state, false);
 				pruneChangedFiles(state);
+			});
+			/**
+			 * One call returned text from these pages: a Code Mode script (`script`) that requested them, or
+			 * an MCP tool that was given their URLs.
+			 */
+			pi.on("web_fetch", (event, ctx) => {
+				const fetched = asRecord(event);
+				const state = states.get(sessionIdOf(ctx));
+				const turn = state === undefined || disabled(ctx) ? undefined : researchTurns.get(state);
+				const { urls, text } = fetched ?? {};
+				if (deps.autonomy !== undefined || turn === undefined) return;
+				if (!Array.isArray(urls) || typeof text !== "string" || !text.trim()) return;
+				const script = fetched?.["script"] === true;
+				const pages = urls
+					.filter(
+						(url): url is string => typeof url === "string" && url.length <= MAX_LOCATOR_CHARS,
+					)
+					.slice(-MAX_PAGES_PER_CALL);
+				for (const url of pages) {
+					const published = isPublicPage(url);
+					// An MCP tool's URL can also name an issue or a design, which is no research.
+					if (published && script) turn.required = true;
+					rememberSource(turn.scope, url, {
+						kind: !published
+							? "local material"
+							: new Set(pages).size > 1
+								? "output from several public documents"
+								: script
+									? "script output from a public document"
+									: "public document",
+						text: text.slice(0, MAX_SOURCE_CHARS),
+						subject: subjectOf(url, directory),
+					});
+				}
 			});
 			/** The owner rolled the session and its files back: no observation applies. Approvals stand. */
 			pi.on("session_revert", (_event, ctx) => {
