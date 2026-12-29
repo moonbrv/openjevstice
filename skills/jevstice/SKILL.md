@@ -19,7 +19,7 @@ Jev checks are OpenCode tools named `jev_*`. Call them directly with JSON argume
 
 Plan artifacts use `local://NAME`. Write the plan to `.opencode/jev/local/NAME` in the project first, then submit `local://NAME`.
 
-Jev is the TypeSafe decision model. Jevstice submits selected context to Jev (TypeSafe `jev-latest` by default, or an OpenCode decision model when configured) and receives a choice, a rubric score, or a yes probability. Choice and score confidence describe how concentrated the answer is; confidence is not the score or the probability that a claim is true. Jevstice applies check-specific thresholds and renders the diagnostic from the typed answer. The model does not supply a free-text rationale. Use the verdict class, named gap and cited material together. Do not submit credentials or private material that the owner has not authorized sending to TypeSafe.
+Jev is the TypeSafe decision model. Jevstice submits selected context to Jev (TypeSafe `jev-1.16.0` by default, or an OpenCode decision model when configured) and receives a choice, a rubric score, or a yes probability. Choice and score confidence describe how concentrated the answer is; confidence is not the score or the probability that a claim is true. Jevstice applies check-specific thresholds and renders the diagnostic from the typed answer. The model does not supply a free-text rationale. Use the verdict class, named gap and cited material together. Do not submit credentials or private material that the owner has not authorized sending to TypeSafe.
 
 ## Ordinary project change
 

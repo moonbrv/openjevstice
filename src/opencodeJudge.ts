@@ -75,7 +75,7 @@ const toEnvelopeAnswer = (answer: Record<string, unknown>): unknown => {
 	return { type: "error" };
 };
 
-/** `model` is `providerID/modelID`, for example `opencode/jev-1.13`. */
+/** `model` is `providerID/modelID`, for example `opencode/jev-1.16`. */
 export function createOpenCodeJudge(generate: GenerateDecisions, model: string): Judge {
 	const slash = model.indexOf("/");
 	const ref = { providerID: model.slice(0, slash), id: model.slice(slash + 1) };

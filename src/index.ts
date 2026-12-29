@@ -4,9 +4,9 @@
  * Load it from `opencode.json(c)` (`"plugins": ["/path/to/openjevstice"]`) or place the checkout
  * under `.opencode/plugins/`. Options:
  *
- * - `judge`: `"typesafe"` (default; TypeSafe `jev-latest` with `TYPESAFE_API_KEY`, `JEVI_API_KEY`
+ * - `judge`: `"typesafe"` (default; TypeSafe `jev-1.16.0` with `TYPESAFE_API_KEY`, `JEVI_API_KEY`
  *   or `TYPESAFE_API_KEY_COMMAND`) or `"providerID/modelID"` for an OpenCode decision model such as
- *   `"opencode/jev-1.13"`.
+ *   `"opencode/jev-1.16"`.
  * - `codemode`: `true` lists the Jev tools in Code Mode (`tools.jev.*`) instead of as direct tools.
  * - `sidebar`: `true` shows each Jev result in the TUI sidebar (default `false`). Display only; no model tokens.
  *

@@ -39,7 +39,7 @@ export const POLICY = {
 	maxIgnoredBoundaryCalls: 3,
 	/** Fragments a submitted text is split into for the text review (FR-27). */
 	maxTextFragments: 12,
-	/** Cost per million input and output tokens for the installed jev-latest model card. */
+	/** Standard price per million input and output tokens of `defaultModel`. */
 	modelInputCostPerMillion: 0.042,
 	modelOutputCostPerMillion: 0,
 	/** Activity calls between periodic status messages. */
@@ -53,8 +53,11 @@ export const POLICY = {
 	maxAntiSlopReviews: 80,
 	/** A decisive anti-slop verdict; below it the item stays unverified (FR-47). */
 	antiSlopFloor: 0.8,
-	/** Judge model; never substituted by another provider. */
-	defaultModel: "jev-latest",
+	/**
+	 * Judge model; never substituted by another provider. A fixed version, because the floors above
+	 * depend on it and an alias such as `jev-latest` can move to another one at any time.
+	 */
+	defaultModel: "jev-1.16.0",
 	/** Env var carrying the TypeSafe API key; never persisted, logged or echoed. */
 	apiKeyEnv: "TYPESAFE_API_KEY",
 	/** Additional accepted env vars for the key. */
