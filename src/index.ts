@@ -8,7 +8,8 @@
  *   or `TYPESAFE_API_KEY_COMMAND`) or `"providerID/modelID"` for an OpenCode decision model such as
  *   `"opencode/jev-1.16"`.
  * - `codemode`: `true` lists the Jev tools in Code Mode (`tools.jev.*`) instead of as direct tools.
- * - `sidebar`: `true` shows each Jev result in the TUI sidebar (default `false`). Display only; no model tokens.
+ * - `sidebar`: `true` shows each Jev result in the TUI sidebar, with what it found good or bad (default
+ *   `false`). Display only; no model tokens.
  *
  * With no judge available the plugin still loads; every submission then reports an unavailable
  * check, which is never an approval and never blocks work.

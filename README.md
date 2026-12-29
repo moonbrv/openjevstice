@@ -138,7 +138,7 @@ Plugin options are set in `opencode.json(c)`:
       "options": {
         "judge": "typesafe",   // default; or "providerID/modelID", e.g. "opencode/jev-1.16"
         "codemode": false,     // true: list the tools in Code Mode (tools.jev.*) instead of directly
-        "sidebar": false,      // true: list Jev results in the TUI sidebar (display only, no model tokens)
+        "sidebar": false,      // true: list Jev results and what they found in the TUI sidebar (display only, no model tokens)
       },
     },
   ],
@@ -157,17 +157,27 @@ Diagnostic preferences use the upstream file format. The project file `<project>
 
 ### Sidebar
 
-With `"sidebar": true`, the plugin's TUI part adds a **Jev** section to the session sidebar the first time a check runs. It shows the running check counts (for example `4 passed, 1 failed`) and the last 10 results, newest first, one line each:
+With `"sidebar": true`, the plugin's TUI part adds a **Jev** section to the session sidebar the first time a check runs. It shows how many checks passed, failed or stayed open, and the last 10 results, newest first, with what each found:
 
 ```text
 Jev
-4 passed, 1 failed, 1 inconclusive
-✓ Acceptance (auto) · Passed
-! Plan review · detail · Inconclusive · result-13
-✓ Requirements · 3 items · Passed · result-4
+2 passed, 1 failed
+✗ Fact-check · Findings · result-3
+  ✗ contradicted: It can only write CSV.
+  ! may not answer your question
+  ✓ The export tool writes CSV by default.
+✓ Acceptance · outcome · Passed · result-2
+  ✓ The export command has a --dry-run flag
+  ✓ --help describes --dry-run
+✓ Requirements · 2 items · Passed · result-1
+  ✓ The export command has a --dry-run flag
+  ✓ --help describes --dry-run
+  ✓ covers your whole request
 ```
 
-The sidebar is off by default. `/jev-sidebar on` or `/jev-sidebar off` switches it for the current session only, overriding the option; `/jev-sidebar` alone shows the current state. Turning it off hides the section and stops sending results; turning it on again shows the results kept so far plus new ones. Each session starts from the option again. It is display only: the server part sends each result's verdict, target and result ID to the TUI part over the plugin's RPC channel, and nothing from it enters a model request. While it is off for a session, no result events are sent for that session and its sidebar is unchanged. `jev_context` reads are not listed. Results are kept in memory and start empty when the TUI restarts.
+The lines below a result say what is bad (`✗`), open (`!`) or good (`✓`), in this order. If there are more than four, the first three are shown and the last line counts the others, such as `+ 1 more !, 4 more ✓`. Jev returns verdicts, not explanations, so a line mostly repeats what was checked, such as a requirement or a claim, and a few words in front say what is wrong with it. A result that isn't good always says why.
+
+The sidebar is off by default. `/jev-sidebar on` or `/jev-sidebar off` switches it for the current session only, overriding the option; `/jev-sidebar` alone shows the current state. Turning it off hides the section and stops sending results; turning it on again shows the results kept so far plus new ones. Each session starts from the option again. It is display only: the server part sends each result's verdict, target, result ID and lines to the TUI part over the plugin's RPC channel, and nothing from it enters a model request. While it is off for a session, no result events are sent for that session and its sidebar is unchanged. `jev_context` reads are not listed. Results are kept in memory and start empty when the TUI restarts.
 
 ### Files written to the project
 
@@ -195,7 +205,7 @@ bun test           # unit, controller, Gherkin scenarios and the OpenCode bridge
 bun run typecheck
 ```
 
-`src/opencode.ts` (bridge), `src/worktree.ts` (whether files changed), `src/schema.ts` (JSON Schema builder), `src/opencodeJudge.ts`, `src/index.ts`, `src/rpc.ts`, `src/tui.tsx` and `src/sidebar.ts` (TUI part) are new. `src/presentation.ts` also gains the plain verdict line used by the bridge. Everything else under `src/` is vendored from upstream Jevstice 2.5.0 (commit `e435f84`) with small edits: paths, guidance text, read-only OpenCode tool names and the name rule for unknown tools (`src/gates.ts`), the `workspace_change`, `web_fetch` and `session_revert` events and calls that changed no file (`src/controller.ts`), sources cited by another path or read in parts (`src/sources.ts`), citations split between equivalent items (`src/activities.ts`), `node:fs` instead of `Bun.file`, and a session-bound `sendMessage`.
+`src/opencode.ts` (bridge), `src/worktree.ts` (whether files changed), `src/schema.ts` (JSON Schema builder), `src/opencodeJudge.ts`, `src/index.ts`, `src/rpc.ts`, `src/points.ts` (the lines below a result), `src/tui.tsx` and `src/sidebar.ts` (TUI part) are new. `src/presentation.ts` also gains the plain verdict line used by the bridge. Everything else under `src/` is vendored from upstream Jevstice 2.5.0 (commit `e435f84`) with small edits: paths, guidance text, read-only OpenCode tool names and the name rule for unknown tools (`src/gates.ts`), the `workspace_change`, `web_fetch` and `session_revert` events and calls that changed no file (`src/controller.ts`), sources cited by another path or read in parts (`src/sources.ts`), citations split between equivalent items (`src/activities.ts`), `node:fs` instead of `Bun.file`, and a session-bound `sendMessage`.
 
 ## License
 

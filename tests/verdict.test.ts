@@ -2,8 +2,16 @@
 import { describe, expect, test } from "bun:test";
 import { displayName, verdictLine, verdictSummary } from "../src/presentation.js";
 import { withoutTrailers } from "../src/opencode.js";
-import { addResult, countsRow, MAX_RESULTS, resultRow, setVisible } from "../src/sidebar.js";
-import type { ResultEvent } from "../src/rpc.js";
+import {
+	addResult,
+	countsRow,
+	MAX_POINTS,
+	MAX_RESULTS,
+	pointRows,
+	resultRow,
+	setVisible,
+} from "../src/sidebar.js";
+import type { Point, ResultEvent } from "../src/rpc.js";
 
 describe("verdict line", () => {
 	test("names the tool, target, verdict and result ID", () => {
@@ -108,5 +116,30 @@ describe("sidebar rows", () => {
 				automatic: true,
 			}),
 		).toBe("✗ Acceptance (auto) · Findings");
+	});
+
+	test("lists the first points of a result and counts the others", () => {
+		const points: Point[] = (["error", "warning", "success", "success"] as const).map(
+			(tone, index) => ({ tone, text: `point ${index + 1}` }),
+		);
+		const rows = (shown: readonly Point[]) =>
+			pointRows(event(1, { points: shown })).map(row => `${row.symbol} ${row.text}`);
+		expect(pointRows(event(1))).toEqual([]);
+		const all = ["✗ point 1", "! point 2", "✓ point 3", "✓ point 4"];
+		// The fourth takes no more room than a line that counts it.
+		expect(rows(points)).toEqual(all);
+		expect(points).toHaveLength(MAX_POINTS + 1);
+		expect(rows([...points.slice(0, 1), ...points])).toEqual([
+			"✗ point 1",
+			"✗ point 1",
+			"! point 2",
+			"+ 2 more ✓",
+		]);
+		expect(rows([points[0]!, points[0]!, points[0]!, ...points])).toEqual([
+			"✗ point 1",
+			"✗ point 1",
+			"✗ point 1",
+			"+ 1 more ✗, 1 more !, 2 more ✓",
+		]);
 	});
 });

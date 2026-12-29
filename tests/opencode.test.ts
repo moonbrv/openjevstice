@@ -636,13 +636,27 @@ describe("OpenCode bridge", () => {
 			tone: "success",
 			automatic: false,
 			target: "1 item",
+			points: [
+				{ tone: "success", text: "A coverage dashboard is shown." },
+				{ tone: "success", text: "covers your whole request" },
+			],
 		});
 		expect(sent[0]!["resultId"]).toMatch(/^result-\d+$/u);
-		expect(sent[0]!["checks"]).toMatchObject({
-			passed: expect.any(Number),
-			failed: expect.any(Number),
-		});
 		expect(Object.keys(sent[0]!)).not.toContain("text");
+	});
+
+	test("the sidebar counts Jev's checks, not the edits and commands that needed none", async () => {
+		const { prompt, call, tool, shell, notices } = await bridge({}, { sidebar: true });
+		await prompt("Implement a coverage dashboard");
+		await tool("write", { path: "src/dash.ts", content: "export {};" });
+		await shell("bun test", "1 pass");
+		const none = { passed: 0, failed: 0, inconclusive: 0, unavailable: 0, not_checked: 0 };
+		await call("jev_requirements", { items: [] });
+		expect(results(notices).at(-1)!["checks"]).toEqual({ ...none, not_checked: 1 });
+		await call("jev_requirements", {
+			items: [{ text: "A coverage dashboard is shown.", source: "coverage dashboard" }],
+		});
+		expect(results(notices).at(-1)!["checks"]).toEqual({ ...none, passed: 1, not_checked: 1 });
 	});
 
 	test("with sidebar on, automatic triage and background checks are sent as automatic", async () => {
@@ -659,10 +673,12 @@ describe("OpenCode bridge", () => {
 			["Triage", true],
 			["Action check", true],
 		]);
+		expect(sent[0]!["points"]).toEqual([{ tone: "success", text: "development task" }]);
 		expect(sent[1]).toMatchObject({
 			target: "edit src/dash.ts",
 			verdict: "Findings",
 			tone: "error",
+			points: [{ tone: "error", text: "not part of the approved task" }],
 		});
 	});
 

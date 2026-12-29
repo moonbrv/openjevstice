@@ -7,6 +7,9 @@ import { CHECK_COUNTS, type CheckCount, type ResultEvent } from "./rpc.js";
 /** Results kept per session; older ones drop off. */
 export const MAX_RESULTS = 10;
 
+/** Points listed under one result; the rest are only counted. */
+export const MAX_POINTS = 3;
+
 export interface SessionResults {
 	/** Newest first. */
 	results: readonly ResultEvent[];
@@ -40,6 +43,30 @@ export function resultRow(event: ResultEvent): string {
 		(part): part is string => part !== undefined && part.length > 0,
 	);
 	return `${SYMBOLS[event.tone]} ${parts.join(" · ")}`;
+}
+
+/** A line below a result. The TUI puts the symbol in its own column, so a long text wraps beside it. */
+export interface PointRow {
+	tone: ResultEvent["tone"];
+	symbol: string;
+	text: string;
+}
+
+/** What the check found good or bad: the first points, then `+ 1 more !, 4 more ✓`. */
+export function pointRows({ points = [] }: ResultEvent): PointRow[] {
+	// A line that only counts one more point could as well show it.
+	const shown = points.length === MAX_POINTS + 1 ? points : points.slice(0, MAX_POINTS);
+	const rest = points.slice(shown.length);
+	const counts = (["error", "warning", "success"] as const).flatMap(tone => {
+		const count = rest.filter(point => point.tone === tone).length;
+		return count === 0 ? [] : [`${count} more ${SYMBOLS[tone]}`];
+	});
+	return [
+		...shown.map(({ tone, text }) => ({ tone, symbol: SYMBOLS[tone], text })),
+		...(rest.length === 0
+			? []
+			: [{ tone: "muted" as const, symbol: "+", text: counts.join(", ") }]),
+	];
 }
 
 const COUNT_LABELS: Readonly<Record<CheckCount, string>> = {

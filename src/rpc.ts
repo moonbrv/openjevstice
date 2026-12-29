@@ -42,7 +42,7 @@ export const Jevstice = Rpc.define({
 				additionalProperties: false,
 			},
 		},
-		/** One Jev result for the sidebar; sent only while the sidebar is on for its session. No result text. */
+		/** One Jev result for the sidebar; sent only while the sidebar is on for its session. */
 		result: {
 			schema: {
 				type: "object",
@@ -54,6 +54,18 @@ export const Jevstice = Rpc.define({
 					tone: { type: "string", enum: ["success", "warning", "error", "info", "muted"] },
 					resultId: { type: "string" },
 					automatic: { type: "boolean" },
+					points: {
+						type: "array",
+						items: {
+							type: "object",
+							properties: {
+								tone: { type: "string", enum: ["success", "warning", "error"] },
+								text: { type: "string" },
+							},
+							required: ["tone", "text"],
+							additionalProperties: false,
+						},
+					},
 					checks: {
 						type: "object",
 						properties: Object.fromEntries(CHECK_COUNTS.map(key => [key, { type: "number" }])),
@@ -74,6 +86,12 @@ export interface SidebarEvent {
 	visible: boolean;
 }
 
+/** One thing a check found good, bad or left open. */
+export interface Point {
+	tone: "success" | "warning" | "error";
+	text: string;
+}
+
 /** What the TUI part receives for one Jev result. */
 export interface ResultEvent {
 	sessionID: string;
@@ -83,6 +101,8 @@ export interface ResultEvent {
 	tone: "success" | "warning" | "error" | "info" | "muted";
 	resultId?: string;
 	automatic: boolean;
+	/** What needs attention comes first. */
+	points?: readonly Point[];
 	checks?: Record<CheckCount, number>;
 }
 

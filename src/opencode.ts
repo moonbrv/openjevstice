@@ -46,12 +46,14 @@ import { isAbsolute, join, relative, sep } from "node:path";
 import type { Plugin } from "@opencode/plugin";
 import type { PiApi, PiToolDefinition, SchemaBuilder } from "./controller.js";
 import { isConsequentialMutation, isFileEdit, namesChange } from "./gates.js";
+import { pointsOf } from "./points.js";
 import { displayName, verdictLine, verdictSummary, type VerdictSummary } from "./presentation.js";
 import {
 	CHECK_COUNTS,
 	Jevstice,
 	type CheckCount,
 	type Notice,
+	type Point,
 	type ResultEvent,
 	type SidebarEvent,
 } from "./rpc.js";
@@ -159,12 +161,22 @@ export const withoutTrailers = (text: string, details: Record<string, unknown>):
 	return body;
 };
 
+/**
+ * How Jev's checks ended, for the sidebar. The controller also counts every edit and command that needed no
+ * automatic check as not checked. That is work coverage, which `/jev-status` shows.
+ */
 const checksOf = (diagnostics: unknown): Record<CheckCount, number> | undefined => {
-	const checks = asRecord(asRecord(diagnostics)?.["checks"]);
-	if (checks === undefined) return undefined;
-	return Object.fromEntries(
-		CHECK_COUNTS.map(key => [key, typeof checks[key] === "number" ? checks[key] : 0]),
-	) as Record<CheckCount, number>;
+	const { checks, work } = asRecord(diagnostics) ?? {};
+	const counts = asRecord(checks);
+	if (counts === undefined) return undefined;
+	const count = (key: CheckCount) => Number(counts[key] ?? 0);
+	return {
+		...(Object.fromEntries(CHECK_COUNTS.map(key => [key, count(key)])) as Record<
+			CheckCount,
+			number
+		>),
+		not_checked: count("not_checked") - Number(asRecord(work)?.["not_checked"] ?? 0),
+	};
 };
 
 /** The PiApi the controller registers on, plus `activate` to install the OpenCode registrations. */
@@ -316,6 +328,7 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 	const publishResult = (
 		sessionID: string,
 		summary: VerdictSummary,
+		points: readonly Point[],
 		automatic: boolean,
 		diagnostics?: unknown,
 	): void => {
@@ -329,6 +342,7 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 			automatic,
 			...(summary.target === undefined ? {} : { target: summary.target }),
 			...(summary.resultId === undefined ? {} : { resultId: summary.resultId }),
+			...(points.length === 0 ? {} : { points }),
 			...(checks === undefined ? {} : { checks }),
 		}).catch(error => log("could not emit a result", error));
 	};
@@ -703,18 +717,24 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 			const outcome = asRecord(record?.["outcome"]);
 			const sessionID = record?.["sessionId"];
 			if (name === undefined || outcome === undefined || typeof sessionID !== "string") return;
-			const summary = verdictSummary(name, {
+			const result = {
 				ok: outcome["ok"] !== false,
 				text: typeof outcome["text"] === "string" ? outcome["text"] : "",
 				details: asRecord(outcome["details"]) ?? {},
-			});
+			};
+			const summary = verdictSummary(name, result);
 			const subject =
 				typeof record?.["subject"] === "string"
 					? record["subject"].replace(/^Jev\s*·\s*/u, "")
 					: "";
 			const target =
 				type === "jev.diagnostic" && subject.length > 0 ? subject.slice(0, 40) : summary.target;
-			publishResult(sessionID, { ...summary, ...(target === undefined ? {} : { target }) }, true);
+			publishResult(
+				sessionID,
+				{ ...summary, ...(target === undefined ? {} : { target }) },
+				pointsOf(type, result),
+				true,
+			);
 		},
 		sendMessage(payload) {
 			const record = asRecord(payload);
@@ -763,14 +783,17 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 								if (typeof details["resultId"] === "string")
 									sentTo(context.sessionID).feedback.add(details["resultId"]);
 								// OpenCode draws no custom tool row, so the verdict leads the result text.
-								const summary = verdictSummary(
-									displayName(tool.label),
-									{ ok: result?.["isError"] !== true, text, details },
-									input,
-								);
+								const outcome = { ok: result?.["isError"] !== true, text, details };
+								const summary = verdictSummary(displayName(tool.label), outcome, input);
 								const line = verdictLine(summary);
 								if (tool.name !== "jev_context")
-									publishResult(context.sessionID, summary, false, details["diagnostics"]);
+									publishResult(
+										context.sessionID,
+										summary,
+										pointsOf(tool.name, outcome, input),
+										false,
+										details["diagnostics"],
+									);
 								return {
 									content: `${line}\n${withoutTrailers(text, details)}`,
 									// OpenCode freezes results and rejects non-JSON metadata (an undefined
