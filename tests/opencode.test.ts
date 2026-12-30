@@ -6,6 +6,7 @@ import { writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { createContextArchive } from "../src/context.js";
 import { createJevController } from "../src/controller.js";
 import { createOpenCodeHost } from "../src/opencode.js";
 import { answeringJudge, boundaryConfig } from "./helpers.js";
@@ -82,6 +83,12 @@ async function bridge(parents: Record<string, string> = {}, options: { sidebar?:
 				id: sessionID,
 				...(parents[sessionID] ? { parentID: parents[sessionID] } : {}),
 			}),
+			// Only a prompt has no metadata here; what plugins and OpenCode add is no user message.
+			context: async ({ sessionID }: { sessionID: string }) =>
+				historyOf(sessionID).map(({ content, metadata }) => ({
+					type: metadata === undefined ? "user" : "synthetic",
+					text: content[0]!.text,
+				})),
 		},
 		event: {
 			subscribe: async function* ({ types, signal }: { types: string[]; signal: AbortSignal }) {
@@ -93,7 +100,8 @@ async function bridge(parents: Record<string, string> = {}, options: { sidebar?:
 			},
 		},
 	};
-	const host = createOpenCodeHost(ctx as never, { codemode: false, ...options });
+	const archive = createContextArchive(directory);
+	const host = createOpenCodeHost(ctx as never, { codemode: false, archive, ...options });
 	const { judge, calls } = answeringJudge({
 		triage: { probability: 0.95 },
 		needs_development: { probability: 0.95 },
@@ -122,6 +130,7 @@ async function bridge(parents: Record<string, string> = {}, options: { sidebar?:
 		},
 		config: boundaryConfig(),
 		zod: host.zod,
+		context: archive,
 		directory,
 	}).register(host);
 	await host.activate();
@@ -215,6 +224,11 @@ async function bridge(parents: Record<string, string> = {}, options: { sidebar?:
 	/** The evidence an acceptance check has now. */
 	const evidence = async (): Promise<string[]> =>
 		(await acceptance()).includes("carry no execution or code evidence") ? [] : reviews().at(-1)!;
+	/** What Jev takes for the owner's request. */
+	const objective = async () => {
+		const { content } = await call("jev_context", { action: "list" });
+		return /^Current objective: (.*)$/mu.exec(content)?.[1];
+	};
 	/** What kind of source a fact check found each quote in, or `unverified excerpt`. */
 	const cite = async (...refs: [source: string, quote: string][]): Promise<string[]> => {
 		const statement = "The dashboard has a legend.";
@@ -276,6 +290,7 @@ async function bridge(parents: Record<string, string> = {}, options: { sidebar?:
 		publish("experimental.job.updated", { info: { kind: "shell", shellID, status: "cancelled" } });
 	return {
 		directory,
+		archive,
 		host,
 		tools,
 		hooks,
@@ -300,6 +315,7 @@ async function bridge(parents: Record<string, string> = {}, options: { sidebar?:
 		reviews,
 		acceptance,
 		evidence,
+		objective,
 		cite,
 		read,
 		script,
@@ -396,6 +412,61 @@ describe("OpenCode bridge", () => {
 			data: { sessionID, type: "jev.status" },
 		});
 		expect((notices.at(-1)!.data as { text: string }).text).toContain("Session mode: on.");
+	});
+
+	const asked = "Implement a coverage dashboard";
+	const moved = { text: "The working directory has been changed.", metadata: { source: "move" } };
+
+	test("an instance that takes over in the middle of a turn knows the prompt", async () => {
+		const host = await bridge();
+		for (const message of [{ text: "Fix the legend" }, { text: asked }, moved])
+			host.record(message, host.sessionID);
+		await host.step();
+		expect(await host.objective()).toBe(asked);
+		await host.read("docs.md", "The legend is optional.");
+		expect(await host.cite(["docs.md", "The legend is optional."])).toEqual(["local material"]);
+	});
+
+	test("a prompt that a compaction took out of the session is read from the archive", async () => {
+		const host = await bridge();
+		const prompts = [
+			["ses_1", "Fix the legend"],
+			["ses_1", asked],
+			["ses_2", "Remove the legend"],
+		] as const;
+		for (const [sequence, [sessionId, content]] of prompts.entries())
+			host.archive.put({ kind: "owner", origin: "interactive", sessionId, content, sequence });
+		host.record(moved, host.sessionID);
+		await host.step();
+		expect(await host.objective()).toBe(asked);
+		expect(host.archive.list()).toHaveLength(prompts.length);
+	});
+
+	test.each([
+		["again after a reload", [asked], [asked]],
+		["for the first time after a move", [], [asked]],
+		["after another one", ["Fix the legend"], ["Fix the legend", asked]],
+	])("a prompt that an instance gets %s is archived once", async (_name, before, after) => {
+		const { record, step, archive, sessionID } = await bridge();
+		for (const [index, content] of before.entries())
+			archive.put({
+				kind: "owner",
+				origin: "interactive",
+				sessionId: sessionID,
+				content,
+				sequence: index + 1,
+			});
+		record({ text: asked }, sessionID);
+		await step();
+		await step();
+		expect(archive.list().map(source => source.content)).toEqual(after);
+	});
+
+	test("a new prompt replaces the ones another instance saw", async () => {
+		const { record, prompt, archive, sessionID } = await bridge();
+		record({ text: "Fix the legend" }, sessionID);
+		await prompt(asked);
+		expect(archive.list().map(source => source.content)).toEqual([asked]);
 	});
 
 	test("every request carries the same workflow text, whatever Jev has to say", async () => {
