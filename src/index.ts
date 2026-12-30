@@ -53,15 +53,17 @@ export default Plugin.define({
 						ctx.experimental.generate.decisions as unknown as GenerateDecisions,
 						judgeOption,
 					);
+		const archive = createContextArchive(directory);
 		const host = createOpenCodeHost(ctx, {
 			codemode: ctx.options["codemode"] === true,
 			sidebar: ctx.options["sidebar"] === true,
+			archive,
 		});
 		createJevController({
 			judge,
 			config: loadJevConfig({ cwd: directory }),
 			zod: host.zod,
-			context: createContextArchive(directory),
+			context: archive,
 			directory,
 		}).register(host);
 		const skill = bundledSkill();

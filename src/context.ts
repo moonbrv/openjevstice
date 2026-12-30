@@ -381,6 +381,17 @@ const compareRecords = (left: StoredRecord, right: StoredRecord): number => {
 const compareIds = (left: StoredRecord, right: StoredRecord): number =>
 	left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
 
+/** The last prompt of a session that the archive has. */
+export const latestPrompt = (
+	archive: ContextArchive,
+	sessionId: string,
+): ContextSource | undefined =>
+	archive
+		.list()
+		.filter(source => source.kind === "owner" && source.sessionId === sessionId)
+		.toSorted((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))
+		.at(-1);
+
 /** Create the archive rooted at `cwd`; all operations are synchronous and fail with an explicit Error. */
 export const createContextArchive = (cwd: string): ContextArchive => {
 	const root = resolve(cwd);

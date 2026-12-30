@@ -44,6 +44,7 @@
  */
 import { isAbsolute, join, relative, sep } from "node:path";
 import type { Plugin } from "@opencode/plugin";
+import { latestPrompt, type ContextArchive } from "./context.js";
 import type { PiApi, PiToolDefinition, SchemaBuilder } from "./controller.js";
 import { isConsequentialMutation, isFileEdit, namesChange } from "./gates.js";
 import { pointsOf } from "./points.js";
@@ -131,6 +132,8 @@ export interface BridgeOptions {
 	 * This is the default for every session; `/jev-sidebar on|off` overrides it for one session.
 	 */
 	sidebar?: boolean;
+	/** Has the prompts of this directory's sessions, also after a compaction took them out of a session. */
+	archive: ContextArchive;
 }
 
 /** Background checks the controller archives with `appendEntry`, and their sidebar names. */
@@ -412,11 +415,22 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 		return now === undefined || before === undefined ? undefined : now !== before;
 	};
 
-	const startSession = async (sessionID: string): Promise<void> => {
+	/**
+	 * After a reload, or when a session moves to this directory, its first event here comes in the middle of
+	 * a turn. Another instance saw the prompt of that turn then, so this one looks it up (`prompted` is false).
+	 */
+	const startSession = async (sessionID: string, prompted: boolean): Promise<void> => {
+		let prompt: string | undefined;
 		try {
 			const info = asRecord(await ctx.session.get({ sessionID }));
 			if (typeof info?.["parentID"] === "string" && info["parentID"].length > 0)
 				parents.set(sessionID, info["parentID"]);
+			else if (!prompted) {
+				const messages = await ctx.session.context({ sessionID });
+				prompt =
+					messages.findLast(message => message.type === "user")?.text ??
+					latestPrompt(options.archive, sessionID)?.content;
+			}
 		} catch (error) {
 			// Unknown parentage keeps the main-session behavior.
 			log("could not read session info", error);
@@ -424,11 +438,12 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 		// Later looks compare with this one; they wait for it, but nothing else has to.
 		void filesChanged(sessionID);
 		await emit("session_start", {}, sessionID);
+		if (prompt !== undefined) await policyFor(sessionID, prompt);
 	};
 
 	/** OMP had an explicit session start; OpenCode sessions are first seen at a prompt or tool call. */
-	const ensureSession = (sessionID: string): Promise<void> => {
-		const known = seen.get(sessionID) ?? startSession(sessionID);
+	const ensureSession = (sessionID: string, prompted = false): Promise<void> => {
+		const known = seen.get(sessionID) ?? startSession(sessionID, prompted);
 		seen.set(sessionID, known);
 		return known;
 	};
@@ -837,7 +852,7 @@ export function createOpenCodeHost(ctx: Context, options: BridgeOptions): OpenCo
 					});
 				}),
 				await ctx.session.hook("prompt", async event => {
-					await ensureSession(event.sessionID);
+					await ensureSession(event.sessionID, true);
 					await emit("input", { source: "interactive", text: event.prompt.text }, event.sessionID);
 					pendingPrompt.set(event.sessionID, event.prompt.text);
 				}),

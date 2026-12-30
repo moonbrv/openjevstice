@@ -17,7 +17,7 @@ import {
 	triage,
 	type ActivityDeps,
 } from "./activities.js";
-import type { ContextArchive, ContextSource } from "./context.js";
+import { latestPrompt, type ContextArchive, type ContextSource } from "./context.js";
 import {
 	createDiagnosticResults,
 	type DiagnosticBinding,
@@ -989,10 +989,13 @@ export function createJevController(deps: ControllerDeps): JevController {
 			const sessionId = sessionIdOf(ctx);
 			let previous = ownerSequences.get(sessionId);
 			if (previous === undefined) {
-				const existing = deps.context
-					.list()
-					.filter(source => source.kind === "owner" && source.sessionId === sessionId);
-				previous = existing.reduce((maximum, source) => Math.max(maximum, source.sequence ?? 0), 0);
+				const latest = latestPrompt(deps.context, sessionId);
+				previous = latest?.sequence ?? 0;
+				// A host that reloads in the middle of a turn gets its prompt again.
+				if (latest?.content === text) {
+					ownerSequences.set(sessionId, previous);
+					return;
+				}
 			}
 			const sequence = previous + 1;
 			deps.context.put({ kind: "owner", origin, sessionId, content: text, sequence });
